@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Inventário RPG</title>
+<!--
+  =====================================================================
+  INVENTÁRIO RPG — versão 1
+  ---------------------------------------------------------------------
+  Um arquivo só, com 3 partes:
+    1. <style>  → a aparência (CSS)
+    2. <body>   → a estrutura das telas (HTML)
+    3. <script> → o comportamento (JavaScript)
+
+  Funciona de dois jeitos:
+    • MODO DEMONSTRAÇÃO (sem configurar nada): os dados ficam só neste
+      navegador. Serve para testar abrindo duas abas (uma de mestre,
+      outra de jogador).
+    • MODO ONLINE (com Firebase): os dados ficam na nuvem e cada pessoa
+      usa o próprio celular. Basta colar o firebaseConfig na PARTE 1
+      do script, lá embaixo.
+  =====================================================================
+-->
+<style>
+  /* Variáveis de cor: mudando aqui, muda o app inteiro. */
+  :root {
+    --fundo: #14171c;
+    --card: #1e232b;
+    --card-2: #262c36;
+    --borda: #323a46;
+    --texto: #ebe8e2;
+    --mutado: #9aa3ad;
+    --destaque: #e0a43a;   /* âmbar, cor principal */
+    --perigo: #e05a4f;
+    --ok: #6bbf6b;
+    --raio: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--fundo); color: var(--texto); }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 16px; line-height: 1.4;
+    -webkit-tap-highlight-color: transparent;
+  }
+  main { max-width: 560px; margin: 0 auto; padding: 16px 16px 80px; }
+  h1 { font-size: 2rem; margin: 32px 0 8px; letter-spacing: -0.5px; }
+  h1 span { color: var(--destaque); margin-left: 8px; }
+  h2 { font-size: 1.05rem; margin: 24px 0 10px; color: var(--mutado); text-transform: uppercase; letter-spacing: 1px; }
+  .oculto { display: none !important; }
+
+  label { display: block; margin: 14px 0; color: var(--mutado); font-size: .9rem; }
+  input, select, textarea {
+    display: block; width: 100%; margin-top: 6px; padding: 12px;
+    background: var(--card); color: var(--texto);
+    border: 1px solid var(--borda); border-radius: 10px; font: inherit;
+  }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--destaque); border-color: transparent; }
+  textarea { resize: vertical; min-height: 64px; }
+
+  button {
+    font: inherit; cursor: pointer; border: 1px solid var(--borda);
+    background: var(--card-2); color: var(--texto);
+    padding: 12px 16px; border-radius: 10px;
+  }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primario { background: var(--destaque); color: #1a1408; border-color: transparent; font-weight: 700; width: 100%; }
+  button.primario.pequeno { width: auto; padding: 8px 14px; }
+  button.perigo { background: transparent; color: var(--perigo); border-color: var(--perigo); }
+
+  .aviso { background: #2b2414; border: 1px solid #5a4620; color: #f0d9a8; padding: 12px; border-radius: 10px; font-size: .9rem; }
+
+  .papeis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+  .papel { padding: 18px 8px; font-size: 1.05rem; }
+  .papel.ativo { border-color: var(--destaque); background: #2b2414; color: var(--destaque); }
+
+  .topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0 8px; border-bottom: 1px solid var(--borda); }
+  .topo small { display: block; color: var(--mutado); font-size: .8rem; }
+  .topo strong { font-size: 1.25rem; }
+  .titulo-linha { display: flex; justify-content: space-between; align-items: center; }
+  .titulo-linha h2 { margin-bottom: 10px; }
+
+  .card { background: var(--card); border: 1px solid var(--borda); border-radius: var(--raio); padding: 14px; }
+  .vazio { color: var(--mutado); font-size: .95rem; padding: 8px 0; }
+
+  /* Chips de jogadores (mestre) */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .chip { padding: 8px 14px; border-radius: 999px; }
+  .chip.ativo { border-color: var(--destaque); color: var(--destaque); background: #2b2414; }
+
+  /* Grade do catálogo (mestre) */
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .item-card { padding: 0; overflow: hidden; text-align: left; display: flex; flex-direction: column; }
+  .item-card .foto { width: 100%; aspect-ratio: 1; }
+  .item-card .info { padding: 8px 10px 10px; }
+  .item-card .nome { font-weight: 600; }
+  .item-card .peso { color: var(--mutado); font-size: .85rem; }
+
+  .foto { background: var(--card-2) center / cover no-repeat; display: flex; align-items: center; justify-content: center; font-size: 2rem; }
+
+  /* Lista da mochila */
+  .lista { display: flex; flex-direction: column; gap: 8px; }
+  .linha-item { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--borda); border-radius: var(--raio); padding: 8px; }
+  .linha-item .foto { width: 60px; height: 60px; border-radius: 10px; flex-shrink: 0; font-size: 1.6rem; cursor: pointer; }
+  .linha-item .meio { flex: 1; min-width: 0; }
+  .linha-item .nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .linha-item .det { color: var(--mutado); font-size: .85rem; }
+  .linha-item button { padding: 8px 14px; font-size: 1.1rem; }
+
+  /* Resumo compacto no mestre */
+  .mini { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-top: 1px solid var(--borda); }
+  .mini:first-of-type { border-top: 0; }
+  .mini button { padding: 4px 12px; }
+
+  /* Barra de carga */
+  .carga-linha { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .carga-linha strong { font-size: 1.4rem; }
+  .barra { height: 12px; background: var(--card-2); border-radius: 999px; overflow: hidden; margin: 10px 0; }
+  .barra > div { height: 100%; width: 0; background: var(--ok); transition: width .3s, background .3s; }
+  .barra > div.alerta { background: var(--destaque); }
+  .barra > div.excesso { background: var(--perigo); }
+  .status-ok { color: var(--ok); } .status-alerta { color: var(--destaque); } .status-excesso { color: var(--perigo); font-weight: 700; }
+  .cap { display: flex; align-items: center; gap: 6px; margin: 0; }
+  .cap input { width: 80px; margin: 0; padding: 6px 8px; text-align: right; }
+
+  /* Janela modal */
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
+  .modal-caixa { background: var(--fundo); border: 1px solid var(--borda); border-radius: 18px 18px 0 0; width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; padding: 18px 16px 28px; }
+  @media (min-width: 600px) { .modal { align-items: center; } .modal-caixa { border-radius: 18px; } }
+  .modal-caixa h3 { margin: 0 0 4px; font-size: 1.3rem; }
+  .modal-caixa .foto-grande { width: 100%; max-height: 50vh; object-fit: contain; border-radius: 12px; background: var(--card); margin: 8px 0; }
+  .acoes { display: grid; gap: 10px; margin-top: 16px; }
+  .stepper { display: flex; align-items: center; gap: 12px; margin: 14px 0; }
+  .stepper button { width: 48px; font-size: 1.3rem; }
+  .stepper output { font-size: 1.4rem; font-weight: 700; min-width: 32px; text-align: center; }
+  .previa { width: 120px; height: 120px; border-radius: 12px; margin-top: 8px; }
+  .check { display: flex; align-items: center; gap: 10px; color: var(--texto); }
+  .check input { width: auto; margin: 0; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 120px);
+    background: var(--destaque); color: #1a1408; font-weight: 700;
+    padding: 12px 18px; border-radius: 12px; max-width: 90vw; text-align: center;
+    transition: transform .3s; z-index: 20; box-shadow: 0 6px 24px rgba(0,0,0,.4);
+  }
+  .toast.visivel { transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+<main>
+
+  <!-- ============ TELA 1: ENTRADA ============ -->
+  <section id="tela-entrada">
+    <h1>Inventário<span>RPG</span></h1>
+    <p id="aviso-demo" class="aviso oculto">
+      <b>Modo demonstração.</b> Os dados ficam só neste navegador.
+      Para testar, abra esta página em duas abas: uma como mestre e outra como jogador.
+      Para jogar com cada um no seu celular, configure o Firebase.
+    </p>
+    <label>Código da mesa
+      <input id="in-mesa" placeholder="ex.: verme" autocomplete="off" maxlength="40">
+    </label>
+    <div class="papeis">
+      <button class="papel" data-papel="mestre">🎲 Mestre</button>
+      <button class="papel" data-papel="jogador">🎒 Jogador</button>
+    </div>
+    <label id="campo-nome" class="oculto">Nome do personagem
+      <input id="in-nome" autocomplete="off" maxlength="40">
+    </label>
+    <button id="bt-entrar" class="primario" disabled>Entrar</button>
+  </section>
+
+  <!-- ============ TELA 2: MESTRE ============ -->
+  <section id="tela-mestre" class="oculto">
+    <header class="topo">
+      <div><small>Mestre · mesa</small><strong id="m-mesa"></strong></div>
+      <button class="sair">Sair</button>
+    </header>
+
+    <h2>Jogadores</h2>
+    <div id="m-jogadores" class="chips"></div>
+    <div id="m-resumo" class="card oculto"></div>
+
+    <div class="titulo-linha">
+      <h2>Catálogo</h2>
+      <button id="bt-novo" class="primario pequeno">+ Novo item</button>
+    </div>
+    <div id="m-catalogo" class="grade"></div>
+  </section>
+
+  <!-- ============ TELA 3: JOGADOR ============ -->
+  <section id="tela-jogador" class="oculto">
+    <header class="topo">
+      <div><small id="j-mesa"></small><strong id="j-nome"></strong></div>
+      <button class="sair">Sair</button>
+    </header>
+
+    <div class="card" style="margin-top:16px">
+      <div class="carga-linha"><span>Carga</span><strong id="j-peso">0 kg</strong></div>
+      <div class="barra"><div id="j-barra"></div></div>
+      <div class="carga-linha">
+        <span id="j-status"></span>
+        <label class="cap">Limite <input id="j-cap" type="text" inputmode="decimal" placeholder="—"> kg</label>
+      </div>
+    </div>
+
+    <h2>Mochila</h2>
+    <div id="j-inventario" class="lista"></div>
+  </section>
+</main>
+
+<div id="modal" class="modal oculto"><div id="modal-caixa" class="modal-caixa"></div></div>
+<div id="toast" class="toast"></div>
+
+<script type="module">
+// =====================================================================
+// PARTE 1 — CONFIGURAÇÃO DO FIREBASE
+// ---------------------------------------------------------------------
+// Cole aqui o objeto que o Firebase te dá ao registrar um "App da Web".
+// Enquanto apiKey começar com "COLE", o app roda em modo demonstração.
+// =====================================================================
+const firebaseConfig = {
+  apiKey: "AIzaSyC1cb46Omqx5kbG4Rax4uVD6lqXDHK0FdY",
+  authDomain: "inventario-rpg-6c5cb.firebaseapp.com",
+  projectId: "inventario-rpg-6c5cb",
+  storageBucket: "inventario-rpg-6c5cb.firebasestorage.app",
+  messagingSenderId: "909565666928",
+  appId: "1:909565666928:web:ad0413b388a0867e99f6b5"
+};
+const VERSAO_FIREBASE = "13.1.0";
+const firebaseConfigurado = !firebaseConfig.apiKey.startsWith("COLE");
+
+
+// =====================================================================
+// PARTE 2 — FUNÇÕES AUXILIARES (pequenas ferramentas usadas em todo lugar)
+// =====================================================================
+
+// Atalho: $("#id") em vez de document.querySelector("#id")
+const $ = (seletor, raiz = document) => raiz.querySelector(seletor);
+
+// "Escapa" textos antes de colocar no HTML. Sem isso, alguém poderia
+// cadastrar um item cujo nome é uma tag HTML de script e rodar código no
+// celular dos outros (um ataque chamado XSS). Regra: TODO texto digitado
+// por usuário passa por esc() antes de entrar no innerHTML.
+function esc(texto) {
+  return String(texto ?? "").replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+// Transforma "João Pé-de-Cabra" em "joao-pe-de-cabra".
+// Usado como identificador (ID) no banco, que não aceita "/" e afins.
+function slug(texto) {
+  return texto.normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "sem-nome";
+}
+
+// 2.5 → "2,5 kg"
+const kg = n => (Math.round(n * 10) / 10).toLocaleString("pt-BR") + " kg";
+
+// Peso total = soma de (quantidade × peso unitário) de cada item
+const pesoTotal = inventario => inventario.reduce((soma, e) => soma + e.qtd * e.peso, 0);
+
+// Mensagem rápida que sobe na parte de baixo da tela
+let timerToast;
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("visivel");
+  clearTimeout(timerToast);
+  timerToast = setTimeout(() => t.classList.remove("visivel"), 3000);
+}
+
+// Guardar/ler preferências no navegador (código da mesa, nome...).
+// O try/catch evita que o app quebre em navegadores que bloqueiam isso.
+const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+const ler = k => { try { return localStorage.getItem(k); } catch { return null; } };
+
+// Reduz a foto para no máximo 480 px e converte em texto (JPEG em base64).
+// Uma foto de celular (3–5 MB) vira algo em torno de 30–60 KB, o que cabe
+// folgado num documento do Firestore (limite de 1 MB por documento).
+async function comprimirFoto(arquivo, ladoMax = 480, qualidade = 0.7) {
+  const url = URL.createObjectURL(arquivo);
+  try {
+    const img = await new Promise((ok, falha) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = falha;
+      i.src = url;
+    });
+    const escala = Math.min(1, ladoMax / Math.max(img.width, img.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.width * escala);
+    canvas.height = Math.round(img.height * escala);
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", qualidade);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// HTML do quadradinho de foto (ou um 📦 se o item não tiver foto)
+const htmlFoto = (foto, classe = "foto") =>
+  foto ? `<div class="${classe}" style="background-image:url('${foto}')"></div>`
+       : `<div class="${classe}">📦</div>`;
+
+
+// =====================================================================
+// PARTE 3 — O "BANCO": onde os dados ficam guardados
+// ---------------------------------------------------------------------
+// Existem DUAS versões do banco com as MESMAS funções:
+//   • criarBancoLocal()    → guarda no navegador (modo demonstração)
+//   • criarBancoFirebase() → guarda na nuvem (modo online)
+// O resto do app não sabe qual está usando; só chama banco.enviarItem(),
+// banco.ouvirCatalogo() etc. Isso se chama "abstração": esconder o
+// "como" atrás de um "o quê". Trocar de banco não exige mexer nas telas.
+//
+// Como os dados estão organizados (igual nas duas versões):
+//
+//   mesas / {codigo} / catalogo / {itemId}        → nome, peso, descricao, foto
+//   mesas / {codigo} / jogadores / {jogadorId}     → nome, capacidade
+//   mesas / {codigo} / jogadores / {jogadorId} / inventario / {itemId} → nome, peso, qtd
+//
+// Repare que o inventário guarda uma CÓPIA do nome e do peso. Assim, se
+// o mestre apagar o item do catálogo, o jogador continua carregando o
+// peso certo. (Só a foto não é copiada, porque é pesada.)
+//
+// As funções "ouvir..." recebem uma função de resposta (callback) que é
+// chamada de novo SEMPRE que o dado mudar. É isso que faz o celular do
+// jogador atualizar sozinho quando o mestre envia algo.
+// =====================================================================
+
+function criarBancoLocal() {
+  const CHAVE = "inventario-rpg-demo";
+  const ouvintes = new Set();
+
+  const lerBanco = () => {
+    try { return JSON.parse(localStorage.getItem(CHAVE)) || { mesas: {} }; }
+    catch { return { mesas: {} }; }
+  };
+  const avisarTodos = () => {
+    const b = lerBanco();
+    ouvintes.forEach(o => o.callback(o.calcular(b)));
+  };
+  const gravar = b => {
+    try { localStorage.setItem(CHAVE, JSON.stringify(b)); }
+    catch (e) { toast("Sem espaço no modo demonstração. Configure o Firebase."); throw e; }
+    avisarTodos();
+  };
+  // Quando OUTRA aba muda os dados, o navegador dispara o evento "storage".
+  window.addEventListener("storage", e => { if (e.key === CHAVE) avisarTodos(); });
+
+  const mesa = (b, m) => (b.mesas[m] ??= { catalogo: {}, jogadores: {} });
+  const ouvir = (calcular, callback) => {
+    const o = { calcular, callback };
+    ouvintes.add(o);
+    callback(calcular(lerBanco()));
+    return () => ouvintes.delete(o);   // função para parar de ouvir
+  };
+  const novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  return {
+    ouvirCatalogo: (m, cb) =>
+      ouvir(b => Object.entries(mesa(b, m).catalogo).map(([id, d]) => ({ id, ...d })), cb),
+
+    async salvarItem(m, item) {
+      const b = lerBanco(), id = novoId();
+      mesa(b, m).catalogo[id] = item;
+      gravar(b);
+      return id;
+    },
+
+    async apagarItem(m, id) {
+      const b = lerBanco();
+      delete mesa(b, m).catalogo[id];
+      gravar(b);
+    },
+
+    ouvirJogadores: (m, cb) =>
+      ouvir(b => Object.entries(mesa(b, m).jogadores)
+        .map(([id, d]) => ({ id, nome: d.nome, capacidade: d.capacidade })), cb),
+
+    async registrarJogador(m, id, nome) {
+      const b = lerBanco(), js = mesa(b, m).jogadores;
+      js[id] ??= { inventario: {} };
+      js[id].nome = nome;
+      gravar(b);
+    },
+
+    async definirCapacidade(m, id, capacidade) {
+      const b = lerBanco(), j = mesa(b, m).jogadores[id];
+      if (j) { j.capacidade = capacidade; gravar(b); }
+    },
+
+    ouvirInventario: (m, id, cb) =>
+      ouvir(b => Object.entries(mesa(b, m).jogadores[id]?.inventario ?? {})
+        .map(([itemId, d]) => ({ itemId, ...d })), cb),
+
+    async enviarItem(m, id, item, qtd) {
+      const b = lerBanco(), j = mesa(b, m).jogadores[id];
+      if (!j) return;
+      j.inventario ??= {};
+      const entrada = (j.inventario[item.id] ??= { nome: item.nome, peso: item.peso, qtd: 0 });
+      entrada.qtd += qtd;
+      gravar(b);
+    },
+
+    async alterarQtd(m, id, itemId, delta) {
+      const b = lerBanco(), inv = mesa(b, m).jogadores[id]?.inventario;
+      if (!inv?.[itemId]) return;
+      inv[itemId].qtd += delta;
+      if (inv[itemId].qtd <= 0) delete inv[itemId];
+      gravar(b);
+    }
+  };
+}
+
+async function criarBancoFirebase() {
+  // Carrega as bibliotecas do Firebase direto da internet (CDN do Google).
+  const base = `https://www.gstatic.com/firebasejs/${VERSAO_FIREBASE}`;
+  const { initializeApp } = await import(`${base}/firebase-app.js`);
+  const fs = await import(`${base}/firebase-firestore.js`);
+  const db = fs.getFirestore(initializeApp(firebaseConfig));
+
+  // Atalhos para montar caminhos: col("x","catalogo") = mesas/x/catalogo
+  const col = (...partes) => fs.collection(db, "mesas", ...partes);
+  const ref = (...partes) => fs.doc(db, "mesas", ...partes);
+  const erro = e => { console.error(e); toast("Erro no Firebase: " + (e.code || e.message)); };
+
+  return {
+    ouvirCatalogo: (m, cb) =>
+      fs.onSnapshot(col(m, "catalogo"),
+        snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))), erro),
+
+    async salvarItem(m, item) {
+      const r = await fs.addDoc(col(m, "catalogo"), { ...item, criadoEm: fs.serverTimestamp() });
+      return r.id;
+    },
+
+    apagarItem: (m, id) => fs.deleteDoc(ref(m, "catalogo", id)),
+
+    ouvirJogadores: (m, cb) =>
+      fs.onSnapshot(col(m, "jogadores"),
+        snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))), erro),
+
+    registrarJogador: (m, id, nome) =>
+      fs.setDoc(ref(m, "jogadores", id), { nome }, { merge: true }),
+
+    definirCapacidade: (m, id, capacidade) =>
+      fs.setDoc(ref(m, "jogadores", id), { capacidade }, { merge: true }),
+
+    ouvirInventario: (m, id, cb) =>
+      fs.onSnapshot(col(m, "jogadores", id, "inventario"),
+        snap => cb(snap.docs.map(d => ({ itemId: d.id, ...d.data() }))), erro),
+
+    // increment(qtd) pede para o SERVIDOR somar. Se o mestre mandar 2
+    // tochas e, no mesmo instante, mais 1, o resultado é 3 — nenhum
+    // envio "atropela" o outro. (É o mesmo papel do AppendValueToList
+    // no CloudDB do App Inventor.)
+    enviarItem: (m, id, item, qtd) =>
+      fs.setDoc(ref(m, "jogadores", id, "inventario", item.id),
+        { nome: item.nome, peso: item.peso, qtd: fs.increment(qtd) }, { merge: true }),
+
+    alterarQtd(m, id, itemId, delta, qtdAtual) {
+      const r = ref(m, "jogadores", id, "inventario", itemId);
+      return (qtdAtual + delta <= 0) ? fs.deleteDoc(r) : fs.updateDoc(r, { qtd: fs.increment(delta) });
+    }
+  };
+}
+
+
+// =====================================================================
+// PARTE 4 — ESTADO DO APP (o que o app "sabe" neste momento)
+// =====================================================================
+const estado = {
+  mesaId: null, mesaNome: "",
+  papel: null,                 // "mestre" ou "jogador"
+  jogadorId: null, jogadorNome: "",
+  catalogo: [],                // itens do catálogo
+  jogadores: [],               // lista de jogadores da mesa
+  selecionado: null,           // (mestre) jogador escolhido nos chips
+  inventarioSelecionado: [],   // (mestre) mochila do jogador escolhido
+  inventario: [],              // (jogador) minha mochila
+  pararDeOuvir: [],            // funções para desligar os "ouvintes" ao sair
+  pararInvSelecionado: null
+};
+
+let banco, modoDemo = false;
+
+
+// =====================================================================
+// PARTE 5 — JANELA MODAL (a caixa que sobe por cima da tela)
+// =====================================================================
+function abrirModal(html, aoAbrir) {
+  const caixa = $("#modal-caixa");
+  caixa.innerHTML = html;
+  $("#modal").classList.remove("oculto");
+  aoAbrir?.(caixa);
+}
+function fecharModal() {
+  $("#modal").classList.add("oculto");
+  $("#modal-caixa").innerHTML = "";
+}
+// Tocar no fundo escuro fecha a janela
+$("#modal").addEventListener("click", e => { if (e.target.id === "modal") fecharModal(); });
+
+function mostrarTela(id) {
+  for (const t of ["tela-entrada", "tela-mestre", "tela-jogador"])
+    $("#" + t).classList.toggle("oculto", t !== id);
+  window.scrollTo(0, 0);
+}
+
+
+// =====================================================================
+// PARTE 6 — TELA DE ENTRADA
+// =====================================================================
+function prepararEntrada() {
+  const inMesa = $("#in-mesa"), inNome = $("#in-nome"), btEntrar = $("#bt-entrar");
+  inMesa.value = ler("rpg-mesa") || "";
+  inNome.value = ler("rpg-nome") || "";
+  let papel = ler("rpg-papel");
+
+  const atualizar = () => {
+    document.querySelectorAll(".papel").forEach(b => b.classList.toggle("ativo", b.dataset.papel === papel));
+    $("#campo-nome").classList.toggle("oculto", papel !== "jogador");
+    const valido = inMesa.value.trim() && papel && (papel === "mestre" || inNome.value.trim());
+    btEntrar.disabled = !valido;
+  };
+
+  document.querySelectorAll(".papel").forEach(b =>
+    b.addEventListener("click", () => { papel = b.dataset.papel; atualizar(); }));
+  inMesa.addEventListener("input", atualizar);
+  inNome.addEventListener("input", atualizar);
+
+  btEntrar.addEventListener("click", () => {
+    estado.mesaNome = inMesa.value.trim();
+    estado.mesaId = slug(estado.mesaNome);
+    estado.papel = papel;
+    guardar("rpg-mesa", estado.mesaNome);
+    guardar("rpg-papel", papel);
+    if (papel === "mestre") {
+      iniciarMestre();
+    } else {
+      estado.jogadorNome = inNome.value.trim();
+      estado.jogadorId = slug(estado.jogadorNome);
+      guardar("rpg-nome", estado.jogadorNome);
+      iniciarJogador();
+    }
+  });
+
+  document.querySelectorAll(".sair").forEach(b => b.addEventListener("click", sair));
+  atualizar();
+}
+
+function sair() {
+  estado.pararDeOuvir.forEach(parar => parar());
+  estado.pararDeOuvir = [];
+  estado.pararInvSelecionado?.();
+  estado.pararInvSelecionado = null;
+  estado.selecionado = null;
+  fecharModal();
+  mostrarTela("tela-entrada");
+}
+
+
+// =====================================================================
+// PARTE 7 — TELA DO MESTRE
+// =====================================================================
+function iniciarMestre() {
+  mostrarTela("tela-mestre");
+  $("#m-mesa").textContent = estado.mesaNome;
+
+  estado.pararDeOuvir.push(banco.ouvirCatalogo(estado.mesaId, itens => {
+    estado.catalogo = itens.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    renderCatalogo();
+  }));
+
+  estado.pararDeOuvir.push(banco.ouvirJogadores(estado.mesaId, jogadores => {
+    estado.jogadores = jogadores.sort((a, b) => (a.nome || "").localeCompare(b.nome || "", "pt-BR"));
+    // Seleciona o primeiro jogador automaticamente, se nenhum estiver escolhido
+    if (!estado.selecionado && jogadores.length) selecionarJogador(estado.jogadores[0].id);
+    else { renderJogadoresMestre(); renderResumo(); }
+  }));
+}
+
+function selecionarJogador(id) {
+  estado.selecionado = id;
+  estado.pararInvSelecionado?.();   // para de ouvir a mochila do jogador anterior
+  estado.pararInvSelecionado = banco.ouvirInventario(estado.mesaId, id, inv => {
+    estado.inventarioSelecionado = inv;
+    renderResumo();
+  });
+  renderJogadoresMestre();
+}
+
+function renderJogadoresMestre() {
+  const caixa = $("#m-jogadores");
+  if (!estado.jogadores.length) {
+    caixa.innerHTML = `<p class="vazio">Nenhum jogador entrou ainda. Peça para entrarem com o código <b>${esc(estado.mesaNome)}</b>.</p>`;
+    return;
+  }
+  caixa.innerHTML = estado.jogadores.map(j =>
+    `<button class="chip ${j.id === estado.selecionado ? "ativo" : ""}" data-id="${esc(j.id)}">${esc(j.nome)}</button>`
+  ).join("");
+  caixa.querySelectorAll(".chip").forEach(b =>
+    b.addEventListener("click", () => selecionarJogador(b.dataset.id)));
+}
+
+function renderResumo() {
+  const caixa = $("#m-resumo");
+  const jogador = estado.jogadores.find(j => j.id === estado.selecionado);
+  if (!jogador) { caixa.classList.add("oculto"); return; }
+  caixa.classList.remove("oculto");
+
+  const inv = estado.inventarioSelecionado;
+  const peso = pesoTotal(inv);
+  const cap = jogador.capacidade;
+  caixa.innerHTML = `
+    <div class="carga-linha"><strong style="font-size:1.05rem">Mochila de ${esc(jogador.nome)}</strong>
+      <span>${kg(peso)}${cap ? " / " + kg(cap) : ""}</span></div>
+    ${inv.length ? inv.map(e => `
+      <div class="mini">
+        <span>${e.qtd}× ${esc(e.nome)} <span style="color:var(--mutado)">(${kg(e.peso * e.qtd)})</span></span>
+        <button data-tirar="${esc(e.itemId)}" title="Tirar 1">−</button>
+      </div>`).join("") : `<p class="vazio">Mochila vazia.</p>`}`;
+
+  caixa.querySelectorAll("[data-tirar]").forEach(b => b.addEventListener("click", () => {
+    const e = inv.find(x => x.itemId === b.dataset.tirar);
+    if (e) banco.alterarQtd(estado.mesaId, jogador.id, e.itemId, -1, e.qtd);
+  }));
+}
+
+function renderCatalogo() {
+  const caixa = $("#m-catalogo");
+  if (!estado.catalogo.length) {
+    caixa.innerHTML = `<p class="vazio">Catálogo vazio. Toque em “+ Novo item” para criar o primeiro.</p>`;
+    return;
+  }
+  caixa.innerHTML = estado.catalogo.map(item => `
+    <button class="item-card" data-id="${esc(item.id)}">
+      ${htmlFoto(item.foto)}
+      <div class="info"><div class="nome">${esc(item.nome)}</div><div class="peso">${kg(item.peso)}</div></div>
+    </button>`).join("");
+  caixa.querySelectorAll(".item-card").forEach(b => b.addEventListener("click", () => {
+    const item = estado.catalogo.find(i => i.id === b.dataset.id);
+    if (item) modalEnviar(item);
+  }));
+}
+
+// Monta as <option> do seletor de jogadores
+const opcoesJogadores = () => estado.jogadores.map(j =>
+  `<option value="${esc(j.id)}" ${j.id === estado.selecionado ? "selected" : ""}>${esc(j.nome)}</option>`).join("");
+
+function modalEnviar(item) {
+  const temJogadores = estado.jogadores.length > 0;
+  abrirModal(`
+    <h3>${esc(item.nome)}</h3>
+    <div style="color:var(--mutado)">${kg(item.peso)} cada</div>
+    ${item.foto ? `<img class="foto-grande" src="${item.foto}" alt="">` : ""}
+    ${item.descricao ? `<p>${esc(item.descricao)}</p>` : ""}
+    ${temJogadores ? `
+      <label>Enviar para <select id="env-jogador">${opcoesJogadores()}</select></label>
+      <div class="stepper">
+        <button id="env-menos">−</button><output id="env-qtd">1</output><button id="env-mais">+</button>
+      </div>` : `<p class="vazio">Ainda não há jogadores para receber itens.</p>`}
+    <div class="acoes">
+      ${temJogadores ? `<button id="env-enviar" class="primario">Enviar</button>` : ""}
+      <button id="env-apagar" class="perigo">Apagar do catálogo</button>
+      <button id="env-fechar">Fechar</button>
+    </div>`, caixa => {
+    let qtd = 1;
+    const out = $("#env-qtd", caixa);
+    $("#env-menos", caixa)?.addEventListener("click", () => { qtd = Math.max(1, qtd - 1); out.textContent = qtd; });
+    $("#env-mais", caixa)?.addEventListener("click", () => { qtd += 1; out.textContent = qtd; });
+
+    $("#env-enviar", caixa)?.addEventListener("click", async () => {
+      const id = $("#env-jogador", caixa).value;
+      const nome = estado.jogadores.find(j => j.id === id)?.nome;
+      await banco.enviarItem(estado.mesaId, id, item, qtd);
+      toast(`Enviado: ${qtd}× ${item.nome} → ${nome}`);
+      fecharModal();
+    });
+
+    // Apagar pede dois toques, para evitar acidente
+    let confirmando = false;
+    $("#env-apagar", caixa).addEventListener("click", async e => {
+      if (!confirmando) { confirmando = true; e.target.textContent = "Toque de novo para apagar"; return; }
+      await banco.apagarItem(estado.mesaId, item.id);
+      toast("Item apagado do catálogo");
+      fecharModal();
+    });
+    $("#env-fechar", caixa).addEventListener("click", fecharModal);
+  });
+}
+
+function modalNovoItem() {
+  const temJogadores = estado.jogadores.length > 0;
+  abrirModal(`
+    <h3>Novo item</h3>
+    <label>Nome <input id="ni-nome" maxlength="60" placeholder="ex.: Pé de cabra"></label>
+    <label>Peso (kg) <input id="ni-peso" type="text" inputmode="decimal" placeholder="ex.: 2,5"></label>
+    <label>Descrição (opcional) <textarea id="ni-desc" maxlength="300"></textarea></label>
+    <label>Foto (opcional) <input id="ni-foto" type="file" accept="image/*"></label>
+    <div id="ni-previa"></div>
+    ${temJogadores ? `
+      <label class="check"><input id="ni-enviar" type="checkbox"> Enviar já para</label>
+      <select id="ni-jogador">${opcoesJogadores()}</select>` : ""}
+    <div class="acoes">
+      <button id="ni-salvar" class="primario">Salvar no catálogo</button>
+      <button id="ni-cancelar">Cancelar</button>
+    </div>`, caixa => {
+    let foto = null;
+
+    $("#ni-foto", caixa).addEventListener("change", async e => {
+      const arquivo = e.target.files[0];
+      if (!arquivo) return;
+      try {
+        foto = await comprimirFoto(arquivo);
+        $("#ni-previa", caixa).innerHTML = htmlFoto(foto, "foto previa");
+      } catch {
+        foto = null;
+        toast("Não consegui abrir essa imagem. Tente outra.");
+      }
+    });
+
+    $("#ni-salvar", caixa).addEventListener("click", async e => {
+      // Validação: nome obrigatório, peso precisa ser um número ≥ 0
+      const nome = $("#ni-nome", caixa).value.trim();
+      const peso = parseFloat($("#ni-peso", caixa).value.replace(",", "."));
+      if (!nome) return toast("Dê um nome ao item.");
+      if (!Number.isFinite(peso) || peso < 0) return toast("Peso inválido.");
+
+      e.target.disabled = true;   // evita salvar duas vezes com toque duplo
+      const item = { nome, peso, descricao: $("#ni-desc", caixa).value.trim(), foto };
+      try {
+        const id = await banco.salvarItem(estado.mesaId, item);
+        if ($("#ni-enviar", caixa)?.checked) {
+          const jogadorId = $("#ni-jogador", caixa).value;
+          await banco.enviarItem(estado.mesaId, jogadorId, { id, ...item }, 1);
+          toast(`Criado e enviado: ${nome}`);
+        } else {
+          toast(`Salvo no catálogo: ${nome}`);
+        }
+        fecharModal();
+      } catch (erro) {
+        console.error(erro);
+        e.target.disabled = false;
+        toast("Não deu para salvar. Veja sua conexão.");
+      }
+    });
+    $("#ni-cancelar", caixa).addEventListener("click", fecharModal);
+  });
+}
+$("#bt-novo").addEventListener("click", modalNovoItem);
+
+
+// =====================================================================
+// PARTE 8 — TELA DO JOGADOR
+// =====================================================================
+async function iniciarJogador() {
+  mostrarTela("tela-jogador");
+  $("#j-mesa").textContent = "Mesa " + estado.mesaNome;
+  $("#j-nome").textContent = estado.jogadorNome;
+  await banco.registrarJogador(estado.mesaId, estado.jogadorId, estado.jogadorNome);
+
+  // O jogador também ouve o catálogo, só para pegar as fotos e descrições
+  estado.pararDeOuvir.push(banco.ouvirCatalogo(estado.mesaId, itens => {
+    estado.catalogo = itens;
+    renderMochila();
+  }));
+
+  // Ouve a lista de jogadores para saber a própria capacidade salva
+  estado.pararDeOuvir.push(banco.ouvirJogadores(estado.mesaId, jogadores => {
+    const eu = jogadores.find(j => j.id === estado.jogadorId);
+    const campo = $("#j-cap");
+    if (document.activeElement !== campo)
+      campo.value = eu?.capacidade ? String(eu.capacidade).replace(".", ",") : "";
+    estado.capacidade = eu?.capacidade || 0;
+    renderCarga();
+  }));
+
+  // Ouve a própria mochila. Compara com a versão anterior para avisar
+  // "Você recebeu..." quando alguma quantidade aumentar.
+  let anterior = null;
+  estado.pararDeOuvir.push(banco.ouvirInventario(estado.mesaId, estado.jogadorId, inv => {
+    if (anterior) {
+      for (const e of inv) {
+        const antes = anterior.get(e.itemId) ?? 0;
+        if (e.qtd > antes) {
+          toast(`Você recebeu: ${e.qtd - antes}× ${e.nome}`);
+          navigator.vibrate?.(200);
+        }
+      }
+    }
+    anterior = new Map(inv.map(e => [e.itemId, e.qtd]));
+    estado.inventario = inv.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    renderMochila();
+    renderCarga();
+  }));
+}
+
+$("#j-cap").addEventListener("change", e => {
+  const valor = parseFloat(e.target.value.replace(",", "."));
+  banco.definirCapacidade(estado.mesaId, estado.jogadorId, Number.isFinite(valor) && valor > 0 ? valor : 0);
+});
+
+function renderCarga() {
+  const peso = pesoTotal(estado.inventario);
+  const cap = estado.capacidade;
+  const barra = $("#j-barra"), status = $("#j-status");
+  $("#j-peso").textContent = kg(peso);
+
+  if (!cap) {
+    barra.style.width = "0";
+    barra.className = "";
+    status.textContent = "Defina seu limite →";
+    status.className = "";
+    return;
+  }
+  // Fração da capacidade usada: 1 = exatamente no limite
+  const fracao = peso / cap;
+  barra.style.width = Math.min(fracao, 1) * 100 + "%";
+  if (fracao > 1) {
+    barra.className = "excesso";
+    status.textContent = `Sobrecarregado (+${kg(peso - cap)})`;
+    status.className = "status-excesso";
+  } else if (fracao > 0.75) {
+    barra.className = "alerta";
+    status.textContent = "Quase no limite";
+    status.className = "status-alerta";
+  } else {
+    barra.className = "";
+    status.textContent = "Normal";
+    status.className = "status-ok";
+  }
+}
+
+function renderMochila() {
+  const caixa = $("#j-inventario");
+  if (!estado.inventario.length) {
+    caixa.innerHTML = `<p class="vazio">Sua mochila está vazia. O mestre vai te mandar itens durante o jogo.</p>`;
+    return;
+  }
+  const fotoDe = id => estado.catalogo.find(i => i.id === id)?.foto;
+  caixa.innerHTML = estado.inventario.map(e => `
+    <div class="linha-item">
+      <div data-ver="${esc(e.itemId)}">${htmlFoto(fotoDe(e.itemId))}</div>
+      <div class="meio">
+        <div class="nome">${esc(e.nome)}</div>
+        <div class="det">${e.qtd}× · ${kg(e.peso)} cada · total ${kg(e.peso * e.qtd)}</div>
+      </div>
+      <button data-largar="${esc(e.itemId)}" title="Largar 1">−</button>
+    </div>`).join("");
+
+  caixa.querySelectorAll("[data-largar]").forEach(b => b.addEventListener("click", () => {
+    const e = estado.inventario.find(x => x.itemId === b.dataset.largar);
+    if (e) banco.alterarQtd(estado.mesaId, estado.jogadorId, e.itemId, -1, e.qtd);
+  }));
+  caixa.querySelectorAll("[data-ver]").forEach(d => d.addEventListener("click", () => {
+    const e = estado.inventario.find(x => x.itemId === d.dataset.ver);
+    const item = estado.catalogo.find(i => i.id === d.dataset.ver);
+    abrirModal(`
+      <h3>${esc(e.nome)}</h3>
+      <div style="color:var(--mutado)">${e.qtd}× · ${kg(e.peso)} cada</div>
+      ${item?.foto ? `<img class="foto-grande" src="${item.foto}" alt="">` : ""}
+      ${item?.descricao ? `<p>${esc(item.descricao)}</p>` : ""}
+      <div class="acoes"><button id="ver-fechar">Fechar</button></div>`,
+      cx => $("#ver-fechar", cx).addEventListener("click", fecharModal));
+  }));
+}
+
+
+// =====================================================================
+// PARTE 9 — INÍCIO: escolhe o banco e prepara a tela de entrada
+// =====================================================================
+if (firebaseConfigurado) {
+  try {
+    banco = await criarBancoFirebase();
+  } catch (e) {
+    console.error(e);
+    banco = criarBancoLocal();
+    modoDemo = true;
+    toast("Não consegui conectar ao Firebase. Usando modo demonstração.");
+  }
+} else {
+  banco = criarBancoLocal();
+  modoDemo = true;
+}
+$("#aviso-demo").classList.toggle("oculto", !modoDemo);
+prepararEntrada();
+</script>
+</body>
+</html>
