@@ -154,6 +154,31 @@
   .recente .det { color: var(--mutado); font-size: .85rem; }
   .recente .tirar { padding: 6px 10px; background: transparent; border-color: transparent; color: var(--mutado); }
   .divisor { color: var(--mutado); font-size: .85rem; text-align: center; margin: 18px 0 0; }
+  /* Combate */
+  .pv-bt { padding: 6px 10px; }
+  .combate { margin-top: 16px; border-color: #5a4620; }
+  .combate-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .combate-topo strong { font-size: 1.1rem; }
+  .combate-topo button { padding: 6px 12px; }
+  .vez { background: #2b2414; color: var(--destaque); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+  .vez.minha { background: var(--destaque); color: #1a1408; font-weight: 700; }
+  .part { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--borda); }
+  .part:first-child { border-top: 0; }
+  .part.atual { background: #2b2414; margin: 0 -14px; padding: 10px 14px; border-radius: 10px; border-top-color: transparent; }
+  .part.caido .nome { text-decoration: line-through; color: var(--mutado); }
+  .part .ini { width: 28px; text-align: center; color: var(--mutado); font-weight: 700; flex-shrink: 0; }
+  .part .meio { flex: 1; min-width: 0; }
+  .part .nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .part .det { color: var(--mutado); font-size: .85rem; }
+  .part .barra { height: 8px; margin: 6px 0 0; }
+  .part .bts { display: flex; gap: 4px; flex-shrink: 0; }
+  .part .bts button { padding: 6px 9px; font-size: .95rem; }
+  .linha-setup { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--borda); }
+  .linha-setup .nome { flex: 1; min-width: 0; }
+  .linha-setup input[type=text] { width: 72px; margin: 0; padding: 8px; text-align: center; }
+  .linha-setup input[type=checkbox] { width: 22px; height: 22px; margin: 0; }
+  .linha-setup .tirar { padding: 6px 10px; background: transparent; border-color: transparent; color: var(--mutado); }
+  .grade-3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; }
   .link-convite { word-break: break-all; user-select: all; background: var(--card); border: 1px solid var(--borda); border-radius: 10px; padding: 12px; font-size: .9rem; margin: 12px 0; }
 </style>
 </head>
@@ -194,6 +219,8 @@
       <div style="display:flex; gap:8px"><button id="bt-convidar">🔗 Convidar</button><button class="sair">Sair</button></div>
     </header>
 
+    <div id="m-combate"></div>
+
     <h2>Jogadores</h2>
     <div id="m-jogadores" class="chips"></div>
     <div id="m-resumo" class="card oculto"></div>
@@ -211,6 +238,7 @@
       <div><small id="j-mesa"></small><strong id="j-nome"></strong></div>
       <button class="sair">Sair</button>
     </header>
+    <div id="j-combate"></div>
 
     <div class="card" style="margin-top:16px">
       <div class="carga-linha"><span>Carga</span><strong id="j-peso">0 kg</strong></div>
@@ -218,6 +246,18 @@
       <div class="carga-linha">
         <span id="j-status"></span>
         <label class="cap">Limite <input id="j-cap" type="text" inputmode="decimal" placeholder="—"> kg</label>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <div class="carga-linha"><span>Vida</span><strong id="j-pv">—</strong></div>
+      <div class="barra"><div id="j-pv-barra"></div></div>
+      <div class="carga-linha">
+        <div style="display:flex; gap:6px">
+          <button class="pv-bt" data-pv="-5">−5</button><button class="pv-bt" data-pv="-1">−1</button>
+          <button class="pv-bt" data-pv="1">+1</button><button class="pv-bt" data-pv="5">+5</button>
+        </div>
+        <label class="cap">Máx <input id="j-pvmax" type="text" inputmode="numeric" placeholder="—"></label>
       </div>
     </div>
 
@@ -423,7 +463,7 @@ function criarBancoLocal() {
 
     ouvirJogadores: (m, cb) =>
       ouvir(b => Object.entries(mesa(b, m).jogadores)
-        .map(([id, d]) => ({ id, nome: d.nome, capacidade: d.capacidade })), cb),
+        .map(([id, d]) => ({ id, nome: d.nome, capacidade: d.capacidade, pv: d.pv, pvMax: d.pvMax })), cb),
 
     async registrarJogador(m, id, nome) {
       const b = lerBanco(), js = mesa(b, m).jogadores;
@@ -448,6 +488,31 @@ function criarBancoLocal() {
       const entrada = (j.inventario[item.id] ??= { nome: item.nome, peso: item.peso, qtd: 0 });
       entrada.qtd += qtd;
       gravar(b);
+    },
+
+    // --- Combate ---
+    ouvirCombate: (m, cb) => ouvir(b => mesa(b, m).combate ?? null, cb),
+    async iniciarCombate(m, combate) { const b = lerBanco(); mesa(b, m).combate = combate; gravar(b); },
+    async atualizarCombate(m, campos) {
+      const b = lerBanco(), c = mesa(b, m).combate;
+      if (c) { Object.assign(c, campos); gravar(b); }
+    },
+    async adicionarParticipante(m, pid, dados, ordem) {
+      const b = lerBanco(), c = mesa(b, m).combate;
+      if (c) { c.participantes[pid] = dados; c.ordem = ordem; gravar(b); }
+    },
+    async alterarPvInimigo(m, pid, delta) {
+      const b = lerBanco(), p = mesa(b, m).combate?.participantes[pid];
+      if (p) { p.pv += delta; gravar(b); }
+    },
+    async finalizarCombate(m) { const b = lerBanco(); delete mesa(b, m).combate; gravar(b); },
+    async alterarPvJogador(m, id, delta) {
+      const b = lerBanco(), j = mesa(b, m).jogadores[id];
+      if (j) { j.pv = (j.pv ?? 0) + delta; gravar(b); }
+    },
+    async definirPvMax(m, id, pvMax, pvInicial) {
+      const b = lerBanco(), j = mesa(b, m).jogadores[id];
+      if (j) { j.pvMax = pvMax; if (pvInicial !== undefined) j.pv = pvInicial; gravar(b); }
     },
 
     async alterarQtd(m, id, itemId, delta) {
@@ -506,6 +571,24 @@ async function criarBancoFirebase() {
       fs.setDoc(ref(m, "jogadores", id, "inventario", item.id),
         { nome: item.nome, peso: item.peso, qtd: fs.increment(qtd) }, { merge: true }),
 
+    // --- Combate: um documento só, mesas/{codigo}/combate/atual ---
+    ouvirCombate: (m, cb) =>
+      fs.onSnapshot(ref(m, "combate", "atual"), snap => cb(snap.exists() ? snap.data() : null), erro),
+    iniciarCombate: (m, combate) => fs.setDoc(ref(m, "combate", "atual"), combate),
+    atualizarCombate: (m, campos) => fs.updateDoc(ref(m, "combate", "atual"), campos),
+    // "participantes.i_abc" é um caminho dentro do documento: muda só aquele participante
+    adicionarParticipante: (m, pid, dados, ordem) =>
+      fs.updateDoc(ref(m, "combate", "atual"), { ["participantes." + pid]: dados, ordem }),
+    alterarPvInimigo: (m, pid, delta) =>
+      fs.updateDoc(ref(m, "combate", "atual"), { ["participantes." + pid + ".pv"]: fs.increment(delta) }),
+    finalizarCombate: m => fs.deleteDoc(ref(m, "combate", "atual")),
+    // A vida do jogador fica no documento dele. increment() deixa mestre e
+    // jogador mexerem ao mesmo tempo sem um apagar o outro.
+    alterarPvJogador: (m, id, delta) =>
+      fs.setDoc(ref(m, "jogadores", id), { pv: fs.increment(delta) }, { merge: true }),
+    definirPvMax: (m, id, pvMax, pvInicial) =>
+      fs.setDoc(ref(m, "jogadores", id), pvInicial === undefined ? { pvMax } : { pvMax, pv: pvInicial }, { merge: true }),
+
     alterarQtd(m, id, itemId, delta, qtdAtual) {
       const r = ref(m, "jogadores", id, "inventario", itemId);
       return (qtdAtual + delta <= 0) ? fs.deleteDoc(r) : fs.updateDoc(r, { qtd: fs.increment(delta) });
@@ -527,7 +610,9 @@ const estado = {
   inventarioSelecionado: [],   // (mestre) mochila do jogador escolhido
   inventario: [],              // (jogador) minha mochila
   pararDeOuvir: [],            // funções para desligar os "ouvintes" ao sair
-  pararInvSelecionado: null
+  pararInvSelecionado: null,
+  combate: null,               // combate em andamento (ou null)
+  desfazer: []                 // (mestre) últimas mudanças de vida, para desfazer
 };
 
 let banco, modoDemo = false;
@@ -650,6 +735,8 @@ function sair() {
   estado.pararInvSelecionado?.();
   estado.pararInvSelecionado = null;
   estado.selecionado = null;
+  estado.combate = null;
+  estado.desfazer = [];
   fecharModal();
   mostrarTela("tela-entrada");
   renderRecentes();
@@ -673,6 +760,13 @@ function iniciarMestre() {
     // Seleciona o primeiro jogador automaticamente, se nenhum estiver escolhido
     if (!estado.selecionado && jogadores.length) selecionarJogador(estado.jogadores[0].id);
     else { renderJogadoresMestre(); renderResumo(); }
+    renderCombateMestre();   // a vida dos jogadores aparece no combate
+  }));
+
+  // Combate: o documento do combate atual (ou null, se não houver)
+  estado.pararDeOuvir.push(banco.ouvirCombate(estado.mesaId, c => {
+    estado.combate = c;
+    renderCombateMestre();
   }));
 }
 
@@ -873,6 +967,406 @@ $("#bt-convidar").addEventListener("click", modalConvite);
 
 
 // =====================================================================
+// PARTE 7B — COMBATE (usado pelas telas do mestre e do jogador)
+// ---------------------------------------------------------------------
+// O combate inteiro fica num documento só: mesas/{codigo}/combate/atual
+//   rodada       → número da rodada
+//   turno        → id de quem está jogando agora
+//   ordem        → lista de ids na ordem da iniciativa
+//   participantes→ { id: { tipo, nome, iniciativa, ... } }
+// Inimigos guardam pv/pvMax ali dentro. A vida dos JOGADORES fica no
+// documento de cada jogador, porque ela continua valendo depois da luta.
+// Ids: "j_<jogador>" para jogadores, "i_<aleatório>" para inimigos.
+// =====================================================================
+
+// Ordena por iniciativa (maior primeiro). Empate: ordem alfabética.
+const ordenarPorIniciativa = parts => Object.entries(parts)
+  .sort(([, a], [, b]) => (b.iniciativa - a.iniciativa) || a.nome.localeCompare(b.nome, "pt-BR"))
+  .map(([id]) => id);
+
+// Vida de um participante, venha ela do combate (inimigo) ou do jogador
+function vidaDe(p) {
+  if (p.tipo === "jogador") {
+    const j = estado.jogadores.find(x => x.id === p.jogadorId);
+    return { pv: j?.pv ?? 0, pvMax: j?.pvMax ?? 0, nome: j?.nome ?? p.nome };
+  }
+  return { pv: p.pv, pvMax: p.pvMax, nome: p.nome };
+}
+
+// Estado pela fração f = PV atual ÷ PV máximo (mesma ideia da barra de carga)
+function estadoVida(pv, pvMax) {
+  if (!pvMax) return { texto: "defina o PV máx.", classe: "", fracao: 0 };
+  const f = pv / pvMax;
+  if (f <= 0) return { texto: "Derrubado", classe: "excesso", fracao: 0 };
+  if (f < 0.5) return { texto: "Crítico", classe: "excesso", fracao: f };
+  if (f < 1) return { texto: "Ferido", classe: "alerta", fracao: f };
+  return { texto: "Ileso", classe: "", fracao: 1 };
+}
+
+function htmlBarraVida(pv, pvMax) {
+  const e = estadoVida(pv, pvMax);
+  return `<div class="barra"><div class="${e.classe}" style="width:${e.fracao * 100}%"></div></div>`;
+}
+
+// Inimigo com vida zerada fica na lista, mas perde a vez
+const caido = p => p.tipo === "inimigo" && p.pv <= 0;
+
+// Próximo da fila, pulando inimigos caídos. Ao voltar ao topo, soma 1 rodada.
+function proximoTurno(c) {
+  const n = c.ordem.length;
+  let i = c.ordem.indexOf(c.turno), rodada = c.rodada;
+  for (let passos = 0; passos < n; passos++) {
+    i++;
+    if (i >= n) { i = 0; rodada++; }
+    const p = c.participantes[c.ordem[i]];
+    if (p && !caido(p)) return { turno: c.ordem[i], rodada };
+  }
+  return { turno: c.turno, rodada: c.rodada };   // todos caídos: não mexe
+}
+
+// Quem joga depois do turno atual (para o aviso "próximo: ...")
+function quemVemDepois(c) {
+  const prox = proximoTurno(c);
+  return prox.turno !== c.turno ? c.participantes[prox.turno] : null;
+}
+
+const novoIdInimigo = () => "i_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const lerIniciativa = v => { const n = parseInt(String(v ?? "").trim(), 10); return Number.isFinite(n) ? n : null; };
+
+// ---------- Mestre ----------
+
+function renderCombateMestre() {
+  const caixa = $("#m-combate");
+  if (!caixa) return;
+  const c = estado.combate;
+  if (!c) {
+    caixa.innerHTML = `<button id="cb-iniciar" class="primario" style="margin-top:16px">⚔️ Iniciar combate</button>`;
+    $("#cb-iniciar").addEventListener("click", modalIniciarCombate);
+    return;
+  }
+  const vez = c.participantes[c.turno];
+  const depois = quemVemDepois(c);
+  caixa.innerHTML = `
+    <div class="card combate">
+      <div class="combate-topo">
+        <strong>⚔️ Rodada ${c.rodada}</strong>
+        <div style="display:flex; gap:6px">
+          <button id="cb-desfazer" ${estado.desfazer.length ? "" : "disabled"} title="Desfazer última mudança de vida">↶ Desfazer</button>
+          <button id="cb-reforco">+ Inimigo</button>
+        </div>
+      </div>
+      <div class="vez">Vez de: <b>${esc(vez ? vidaDe(vez).nome : "—")}</b>${depois ? " · próximo: " + esc(vidaDe(depois).nome) : ""}</div>
+      <div>${c.ordem.map(pid => htmlParticipanteMestre(pid, c)).join("")}</div>
+      <div class="acoes" style="grid-template-columns: 2fr 1fr">
+        <button id="cb-proximo" class="primario">Próximo turno →</button>
+        <button id="cb-finalizar" class="perigo">Finalizar</button>
+      </div>
+    </div>`;
+
+  caixa.querySelectorAll(".part").forEach(linha => {
+    const pid = linha.dataset.pid;
+    linha.querySelectorAll("[data-acao]").forEach(b => b.addEventListener("click", () => {
+      const acao = b.dataset.acao;
+      if (acao === "subir") return subirNaOrdem(pid);
+      if (acao === "valor") return modalAjustarVida(pid);
+      mudarVida(pid, Number(acao));
+    }));
+  });
+  $("#cb-proximo").addEventListener("click", () =>
+    banco.atualizarCombate(estado.mesaId, proximoTurno(estado.combate)));
+  $("#cb-reforco").addEventListener("click", modalReforco);
+  $("#cb-desfazer").addEventListener("click", desfazerVida);
+  // Finalizar pede dois toques, para evitar acidente
+  let confirmando = false;
+  $("#cb-finalizar").addEventListener("click", async e => {
+    if (!confirmando) { confirmando = true; e.target.textContent = "Confirmar?"; return; }
+    await banco.finalizarCombate(estado.mesaId);
+    estado.desfazer = [];
+    toast("Combate finalizado");
+  });
+}
+
+function htmlParticipanteMestre(pid, c) {
+  const p = c.participantes[pid];
+  if (!p) return "";
+  const { pv, pvMax, nome } = vidaDe(p);
+  const e = estadoVida(pv, pvMax);
+  return `
+    <div class="part ${pid === c.turno ? "atual" : ""} ${caido(p) ? "caido" : ""}" data-pid="${esc(pid)}">
+      <span class="ini">${esc(p.iniciativa)}</span>
+      <div class="meio">
+        <div class="nome">${p.tipo === "jogador" ? "🎒 " : ""}${esc(nome)}</div>
+        <div class="det">${pv}${pvMax ? " / " + pvMax : ""} PV · ${e.texto}</div>
+        ${htmlBarraVida(pv, pvMax)}
+      </div>
+      <div class="bts">
+        <button data-acao="-1">−1</button><button data-acao="-5">−5</button><button data-acao="valor" title="Dano ou cura">±</button><button data-acao="subir" title="Subir na ordem">↑</button>
+      </div>
+    </div>`;
+}
+
+// Aplica dano (delta negativo) ou cura (positivo) e guarda para poder desfazer
+function mudarVida(pid, delta, registrar = true) {
+  const p = estado.combate?.participantes[pid];
+  if (!p || !delta) return;
+  if (p.tipo === "jogador") banco.alterarPvJogador(estado.mesaId, p.jogadorId, delta);
+  else banco.alterarPvInimigo(estado.mesaId, pid, delta);
+  if (registrar) estado.desfazer = [...estado.desfazer, { pid, delta }].slice(-20);
+}
+
+// Desfazer = aplicar o contrário da última mudança
+function desfazerVida() {
+  const ultimo = estado.desfazer[estado.desfazer.length - 1];
+  if (!ultimo) return;
+  estado.desfazer = estado.desfazer.slice(0, -1);
+  mudarVida(ultimo.pid, -ultimo.delta, false);
+  toast("Desfeito");
+  renderCombateMestre();
+}
+
+// Troca de lugar com quem está logo acima (empates e "segurar a ação")
+function subirNaOrdem(pid) {
+  const ordem = [...estado.combate.ordem];
+  const i = ordem.indexOf(pid);
+  if (i <= 0) return;
+  [ordem[i - 1], ordem[i]] = [ordem[i], ordem[i - 1]];
+  banco.atualizarCombate(estado.mesaId, { ordem });
+}
+
+function modalAjustarVida(pid) {
+  const p = estado.combate.participantes[pid];
+  abrirModal(`
+    <h3>${esc(vidaDe(p).nome)}</h3>
+    <label>Quantidade <input id="av-valor" type="text" inputmode="numeric" placeholder="ex.: 7"></label>
+    <div class="acoes" style="grid-template-columns: 1fr 1fr">
+      <button id="av-dano" class="perigo">Dano</button>
+      <button id="av-cura">Cura</button>
+    </div>
+    <div class="acoes"><button id="av-fechar">Cancelar</button></div>`, caixa => {
+    const aplicar = sinal => {
+      const v = Math.abs(parseInt($("#av-valor", caixa).value, 10));
+      if (!v) return toast("Digite um número.");
+      mudarVida(pid, sinal * v);
+      fecharModal();
+    };
+    $("#av-dano", caixa).addEventListener("click", () => aplicar(-1));
+    $("#av-cura", caixa).addEventListener("click", () => aplicar(1));
+    $("#av-fechar", caixa).addEventListener("click", fecharModal);
+    $("#av-valor", caixa).focus();
+  });
+}
+
+// Mini-formulário de inimigos: quantidade 3 cria "Zumbi 1", "Zumbi 2", "Zumbi 3"
+const htmlFormInimigo = () => `
+  <div class="grade-3">
+    <label style="margin:0">Nome <input id="fi-nome" maxlength="40" placeholder="ex.: Zumbi"></label>
+    <label style="margin:0">PV <input id="fi-pv" type="text" inputmode="numeric" placeholder="12"></label>
+    <label style="margin:0">Qtd. <input id="fi-qtd" type="text" inputmode="numeric" value="1"></label>
+  </div>
+  <button id="fi-add" style="width:100%; margin-top:8px">+ Adicionar inimigo</button>`;
+
+function ligarFormInimigo(caixa, aoCriar) {
+  $("#fi-add", caixa).addEventListener("click", () => {
+    const nome = $("#fi-nome", caixa).value.trim();
+    const pvMax = parseInt($("#fi-pv", caixa).value, 10);
+    const qtd = Math.min(20, Math.max(1, parseInt($("#fi-qtd", caixa).value, 10) || 1));
+    if (!nome) return toast("Dê um nome ao inimigo.");
+    if (!(pvMax > 0)) return toast("PV inválido.");
+    const novos = [];
+    for (let k = 1; k <= qtd; k++)
+      novos.push({ id: novoIdInimigo() + k, nome: qtd > 1 ? nome + " " + k : nome, pvMax, iniciativa: "" });
+    aoCriar(novos);
+    $("#fi-nome", caixa).value = "";
+    $("#fi-pv", caixa).value = "";
+    $("#fi-qtd", caixa).value = "1";
+  });
+}
+
+// Linhas dos inimigos ainda em montagem, cada uma com o campo de iniciativa
+const htmlLinhasInimigos = lista => lista.length ? lista.map(i => `
+  <div class="linha-setup">
+    <span class="nome">${esc(i.nome)} <span style="color:var(--mutado)">(${i.pvMax} PV)</span></span>
+    <input type="text" inputmode="numeric" placeholder="Inic." data-ini-inim="${esc(i.id)}" value="${esc(i.iniciativa)}">
+    <button class="tirar" data-tirar-inim="${esc(i.id)}" title="Tirar">✕</button>
+  </div>`).join("") : `<p class="vazio">Nenhum inimigo ainda.</p>`;
+
+function ligarLinhasInimigos(caixaLista, lista, redesenhar) {
+  caixaLista.querySelectorAll("[data-ini-inim]").forEach(inp => inp.addEventListener("input", () => {
+    const i = lista.find(x => x.id === inp.dataset.iniInim);
+    if (i) i.iniciativa = inp.value;
+  }));
+  caixaLista.querySelectorAll("[data-tirar-inim]").forEach(b => b.addEventListener("click", () => {
+    const k = lista.findIndex(x => x.id === b.dataset.tirarInim);
+    if (k >= 0) lista.splice(k, 1);
+    redesenhar();
+  }));
+}
+
+function modalIniciarCombate() {
+  const inimigos = [];
+  abrirModal(`
+    <h3>Iniciar combate</h3>
+    <p style="color:var(--mutado)">Marque quem participa e digite a iniciativa que saiu nos dados.</p>
+    <h2>Jogadores</h2>
+    <div>${estado.jogadores.length ? estado.jogadores.map(j => `
+      <div class="linha-setup">
+        <input type="checkbox" data-jog="${esc(j.id)}" checked>
+        <span class="nome">${esc(j.nome)}</span>
+        <input type="text" inputmode="numeric" placeholder="Inic." data-ini-jog="${esc(j.id)}">
+      </div>`).join("") : `<p class="vazio">Nenhum jogador entrou na mesa ainda.</p>`}</div>
+    <h2>Inimigos</h2>
+    <div id="ic-inimigos"></div>
+    ${htmlFormInimigo()}
+    <div class="acoes">
+      <button id="ic-comecar" class="primario">Começar combate</button>
+      <button id="ic-cancelar">Cancelar</button>
+    </div>`, caixa => {
+    const lista = $("#ic-inimigos", caixa);
+    const desenhar = () => { lista.innerHTML = htmlLinhasInimigos(inimigos); ligarLinhasInimigos(lista, inimigos, desenhar); };
+    ligarFormInimigo(caixa, novos => { inimigos.push(...novos); desenhar(); });
+    desenhar();
+
+    $("#ic-comecar", caixa).addEventListener("click", async e => {
+      const participantes = {};
+      for (const chk of caixa.querySelectorAll("[data-jog]")) {
+        if (!chk.checked) continue;
+        const j = estado.jogadores.find(x => x.id === chk.dataset.jog);
+        const ini = lerIniciativa(caixa.querySelector(`[data-ini-jog="${chk.dataset.jog}"]`).value);
+        if (ini === null) return toast("Falta a iniciativa de " + j.nome + ".");
+        participantes["j_" + j.id] = { tipo: "jogador", jogadorId: j.id, nome: j.nome, iniciativa: ini };
+      }
+      for (const i of inimigos) {
+        const ini = lerIniciativa(i.iniciativa);
+        if (ini === null) return toast("Falta a iniciativa de " + i.nome + ".");
+        participantes[i.id] = { tipo: "inimigo", nome: i.nome, iniciativa: ini, pv: i.pvMax, pvMax: i.pvMax };
+      }
+      if (!Object.keys(participantes).length) return toast("Ninguém no combate ainda.");
+      e.target.disabled = true;
+      const ordem = ordenarPorIniciativa(participantes);
+      try {
+        await banco.iniciarCombate(estado.mesaId, { rodada: 1, turno: ordem[0], ordem, participantes });
+        estado.desfazer = [];
+        fecharModal();
+      } catch (erro) {
+        console.error(erro);
+        e.target.disabled = false;
+        toast("Não deu para iniciar. Veja sua conexão.");
+      }
+    });
+    $("#ic-cancelar", caixa).addEventListener("click", fecharModal);
+  });
+}
+
+// Reforços no meio da luta: entram na fila na posição da iniciativa
+function modalReforco() {
+  const novos = [];
+  abrirModal(`
+    <h3>Adicionar inimigo</h3>
+    <p style="color:var(--mutado)">Ele entra na fila na posição da iniciativa.</p>
+    ${htmlFormInimigo()}
+    <div id="rf-lista" style="margin-top:8px"></div>
+    <div class="acoes">
+      <button id="rf-ok" class="primario">Adicionar ao combate</button>
+      <button id="rf-cancelar">Cancelar</button>
+    </div>`, caixa => {
+    const lista = $("#rf-lista", caixa);
+    const desenhar = () => { lista.innerHTML = htmlLinhasInimigos(novos); ligarLinhasInimigos(lista, novos, desenhar); };
+    ligarFormInimigo(caixa, n => { novos.push(...n); desenhar(); });
+    desenhar();
+
+    $("#rf-ok", caixa).addEventListener("click", async e => {
+      if (!novos.length) return toast("Adicione pelo menos um inimigo.");
+      for (const i of novos) if (lerIniciativa(i.iniciativa) === null) return toast("Falta a iniciativa de " + i.nome + ".");
+      e.target.disabled = true;
+      const partes = { ...estado.combate.participantes };
+      let ordem = [...estado.combate.ordem];
+      for (const i of novos) {
+        const dados = { tipo: "inimigo", nome: i.nome, iniciativa: lerIniciativa(i.iniciativa), pv: i.pvMax, pvMax: i.pvMax };
+        // Entra antes do primeiro que tem iniciativa menor
+        let pos = ordem.findIndex(id => (partes[id]?.iniciativa ?? -Infinity) < dados.iniciativa);
+        if (pos < 0) pos = ordem.length;
+        ordem = [...ordem.slice(0, pos), i.id, ...ordem.slice(pos)];
+        partes[i.id] = dados;
+        await banco.adicionarParticipante(estado.mesaId, i.id, dados, ordem);
+      }
+      toast(novos.length > 1 ? novos.length + " inimigos entraram no combate" : novos[0].nome + " entrou no combate");
+      fecharModal();
+    });
+    $("#rf-cancelar", caixa).addEventListener("click", fecharModal);
+  });
+}
+
+// ---------- Jogador ----------
+
+// Cartão "Vida" do jogador (vale dentro e fora do combate)
+function renderVida(eu) {
+  const pv = eu?.pv ?? 0, pvMax = eu?.pvMax ?? 0;
+  const e = estadoVida(pv, pvMax);
+  $("#j-pv").textContent = pvMax ? pv + " / " + pvMax : "—";
+  const barra = $("#j-pv-barra");
+  barra.style.width = e.fracao * 100 + "%";
+  barra.className = e.classe;
+  const campo = $("#j-pvmax");
+  if (document.activeElement !== campo) campo.value = pvMax || "";
+}
+
+document.querySelectorAll(".pv-bt").forEach(b => b.addEventListener("click", () => {
+  const eu = estado.jogadores.find(j => j.id === estado.jogadorId);
+  if (!eu?.pvMax) return toast("Defina seu PV máximo primeiro.");
+  banco.alterarPvJogador(estado.mesaId, estado.jogadorId, Number(b.dataset.pv));
+}));
+
+$("#j-pvmax").addEventListener("change", e => {
+  const max = parseInt(e.target.value, 10);
+  if (!(max > 0)) return toast("PV máximo inválido.");
+  const eu = estado.jogadores.find(j => j.id === estado.jogadorId);
+  // Na primeira vez que define o máximo, começa com a vida cheia
+  banco.definirPvMax(estado.mesaId, estado.jogadorId, max, eu?.pvMax ? undefined : max);
+});
+
+// Fila do combate no celular do jogador. Dos inimigos, só o nome.
+function renderCombateJogador() {
+  const caixa = $("#j-combate");
+  if (!caixa) return;
+  const c = estado.combate;
+  if (!c) { caixa.innerHTML = ""; return; }
+  const meuId = "j_" + estado.jogadorId;
+  const nomeDe = p => p.tipo === "jogador" ? vidaDe(p).nome : p.nome;
+  const vez = c.participantes[c.turno];
+  const depois = quemVemDepois(c);
+  const minhaVez = c.turno === meuId;
+  const textoDepois = !depois ? "" : " · próximo: " + (depois === c.participantes[meuId] ? "<b>você</b>" : esc(nomeDe(depois)));
+
+  caixa.innerHTML = `
+    <div class="card combate">
+      <div class="combate-topo"><strong>⚔️ Combate · Rodada ${c.rodada}</strong></div>
+      <div class="vez ${minhaVez ? "minha" : ""}">${minhaVez ? "Sua vez!" : "Vez de: <b>" + esc(vez ? nomeDe(vez) : "—") + "</b>"}${textoDepois}</div>
+      ${c.ordem.map(pid => {
+        const p = c.participantes[pid];
+        if (!p) return "";
+        const atual = pid === c.turno ? "atual" : "";
+        if (p.tipo === "inimigo") return `
+          <div class="part ${atual}">
+            <span class="ini">${esc(p.iniciativa)}</span>
+            <div class="meio"><div class="nome">${esc(p.nome)}</div></div>
+          </div>`;
+        const { pv, pvMax, nome } = vidaDe(p);
+        const e = estadoVida(pv, pvMax);
+        return `
+          <div class="part ${atual}">
+            <span class="ini">${esc(p.iniciativa)}</span>
+            <div class="meio">
+              <div class="nome">🎒 ${esc(nome)}${pid === meuId ? " (você)" : ""}</div>
+              <div class="det">${pv}${pvMax ? " / " + pvMax : ""} PV · ${e.texto}</div>
+              ${htmlBarraVida(pv, pvMax)}
+            </div>
+          </div>`;
+      }).join("")}
+    </div>`;
+}
+
+
+// =====================================================================
 // PARTE 8 — TELA DO JOGADOR
 // =====================================================================
 async function iniciarJogador() {
@@ -894,7 +1388,23 @@ async function iniciarJogador() {
     if (document.activeElement !== campo)
       campo.value = eu?.capacidade ? String(eu.capacidade).replace(".", ",") : "";
     estado.capacidade = eu?.capacidade || 0;
+    estado.jogadores = jogadores;   // para mostrar a vida dos colegas no combate
     renderCarga();
+    renderVida(eu);
+    renderCombateJogador();
+  }));
+
+  // Combate: avisa "Sua vez!" quando o turno chega neste jogador
+  let turnoAnterior = null;
+  estado.pararDeOuvir.push(banco.ouvirCombate(estado.mesaId, c => {
+    const meuId = "j_" + estado.jogadorId;
+    if (c && c.turno === meuId && turnoAnterior !== meuId) {
+      toast("⚔️ Sua vez!");
+      navigator.vibrate?.([200, 100, 200]);
+    }
+    turnoAnterior = c?.turno ?? null;
+    estado.combate = c;
+    renderCombateJogador();
   }));
 
   // Ouve a própria mochila. Compara com a versão anterior para avisar
