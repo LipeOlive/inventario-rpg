@@ -144,6 +144,17 @@
     transition: transform .3s; z-index: 20; box-shadow: 0 6px 24px rgba(0,0,0,.4);
   }
   .toast.visivel { transform: translate(-50%, 0); }
+
+  /* Mesas recentes (tela de entrada) e link de convite */
+  .recentes { display: flex; flex-direction: column; gap: 8px; }
+  .recente { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--borda); border-radius: var(--raio); padding: 10px 12px; cursor: pointer; }
+  .recente .ic { font-size: 1.4rem; }
+  .recente .meio { flex: 1; min-width: 0; }
+  .recente .nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .recente .det { color: var(--mutado); font-size: .85rem; }
+  .recente .tirar { padding: 6px 10px; background: transparent; border-color: transparent; color: var(--mutado); }
+  .divisor { color: var(--mutado); font-size: .85rem; text-align: center; margin: 18px 0 0; }
+  .link-convite { word-break: break-all; user-select: all; background: var(--card); border: 1px solid var(--borda); border-radius: 10px; padding: 12px; font-size: .9rem; margin: 12px 0; }
 </style>
 </head>
 <body>
@@ -157,6 +168,12 @@
       Para testar, abra esta página em duas abas: uma como mestre e outra como jogador.
       Para jogar com cada um no seu celular, configure o Firebase.
     </p>
+    <p id="aviso-convite" class="aviso oculto"></p>
+    <div id="bloco-recentes" class="oculto">
+      <h2>Mesas recentes</h2>
+      <div id="lista-recentes" class="recentes"></div>
+      <p class="divisor">ou entre com um código</p>
+    </div>
     <label>Código da mesa
       <input id="in-mesa" placeholder="ex.: verme" autocomplete="off" maxlength="40">
     </label>
@@ -174,7 +191,7 @@
   <section id="tela-mestre" class="oculto">
     <header class="topo">
       <div><small>Mestre · mesa</small><strong id="m-mesa"></strong></div>
-      <button class="sair">Sair</button>
+      <div style="display:flex; gap:8px"><button id="bt-convidar">🔗 Convidar</button><button class="sair">Sair</button></div>
     </header>
 
     <h2>Jogadores</h2>
@@ -274,6 +291,35 @@ function toast(msg) {
 // O try/catch evita que o app quebre em navegadores que bloqueiam isso.
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 const ler = k => { try { return localStorage.getItem(k); } catch { return null; } };
+
+// Histórico de mesas: fica só NESTE aparelho (localStorage), nunca no banco.
+// Assim ninguém vê os códigos das mesas dos outros.
+// Cada entrada lembra a mesa, o papel e o nome usados nela.
+const MAX_RECENTES = 10;
+function lerHistorico() {
+  try { return JSON.parse(ler("rpg-historico")) || []; } catch { return []; }
+}
+// Identifica uma entrada: mesma mesa + mesmo papel (+ mesmo personagem)
+const chaveHistorico = h => h.mesaId + "|" + h.papel + "|" + (h.papel === "jogador" ? slug(h.nome) : "");
+function registrarNoHistorico(h) {
+  const lista = lerHistorico().filter(x => chaveHistorico(x) !== chaveHistorico(h));
+  lista.unshift({ ...h, quando: Date.now() });   // a mais recente vai para o topo
+  guardar("rpg-historico", JSON.stringify(lista.slice(0, MAX_RECENTES)));
+}
+function removerDoHistorico(chave) {
+  guardar("rpg-historico", JSON.stringify(lerHistorico().filter(x => chaveHistorico(x) !== chave)));
+}
+// Transforma um horário em "agora há pouco", "há 3 h", "ontem", "há 5 dias"...
+function tempoAtras(ms) {
+  const min = Math.floor((Date.now() - ms) / 60000);
+  if (min < 60) return "agora há pouco";
+  const h = Math.floor(min / 60);
+  if (h < 24) return `há ${h} h`;
+  const d = Math.floor(h / 24);
+  if (d === 1) return "ontem";
+  if (d < 30) return `há ${d} dias`;
+  return new Date(ms).toLocaleDateString("pt-BR");
+}
 
 // Reduz a foto para no máximo 480 px e converte em texto (JPEG em base64).
 // Uma foto de celular (3–5 MB) vira algo em torno de 30–60 KB, o que cabe
@@ -513,11 +559,67 @@ function mostrarTela(id) {
 // =====================================================================
 // PARTE 6 — TELA DE ENTRADA
 // =====================================================================
+// Entra numa mesa. Usada pelo botão "Entrar" e pelas mesas recentes.
+function entrar({ mesaNome, papel, nome }) {
+  estado.mesaNome = mesaNome;
+  estado.mesaId = slug(mesaNome);
+  estado.papel = papel;
+  guardar("rpg-mesa", mesaNome);
+  guardar("rpg-papel", papel);
+  registrarNoHistorico({ mesaNome, mesaId: estado.mesaId, papel, nome: papel === "jogador" ? nome : "" });
+  if (papel === "mestre") {
+    iniciarMestre();
+  } else {
+    estado.jogadorNome = nome;
+    estado.jogadorId = slug(nome);
+    guardar("rpg-nome", nome);
+    iniciarJogador();
+  }
+}
+
+// Desenha a lista "Mesas recentes". Tocar na linha entra; tocar no ✕ só
+// tira da lista (a mesa continua existindo no banco).
+function renderRecentes() {
+  const lista = lerHistorico();
+  $("#bloco-recentes").classList.toggle("oculto", lista.length === 0);
+  const caixa = $("#lista-recentes");
+  caixa.innerHTML = lista.map(h => `
+    <div class="recente" data-chave="${esc(chaveHistorico(h))}">
+      <span class="ic">${h.papel === "mestre" ? "🎲" : "🎒"}</span>
+      <div class="meio">
+        <div class="nome">${esc(h.mesaNome)}</div>
+        <div class="det">${h.papel === "mestre" ? "Mestre" : "Jogador · " + esc(h.nome)} · ${tempoAtras(h.quando)}</div>
+      </div>
+      <button class="tirar" data-tirar-hist title="Tirar da lista">✕</button>
+    </div>`).join("");
+  caixa.querySelectorAll(".recente").forEach(linha => linha.addEventListener("click", e => {
+    const chave = linha.dataset.chave;
+    if (e.target.closest("[data-tirar-hist]")) {
+      removerDoHistorico(chave);
+      renderRecentes();
+      return;
+    }
+    const h = lerHistorico().find(x => chaveHistorico(x) === chave);
+    if (h) entrar(h);
+  }));
+}
+
 function prepararEntrada() {
   const inMesa = $("#in-mesa"), inNome = $("#in-nome"), btEntrar = $("#bt-entrar");
   inMesa.value = ler("rpg-mesa") || "";
   inNome.value = ler("rpg-nome") || "";
   let papel = ler("rpg-papel");
+
+  // Link de convite: "...?mesa=verme" preenche o código e já escolhe Jogador
+  const convite = new URLSearchParams(location.search).get("mesa");
+  if (convite) {
+    inMesa.value = convite;
+    papel = "jogador";
+    const aviso = $("#aviso-convite");
+    aviso.innerHTML = `Você foi convidado para a mesa <b>${esc(convite)}</b>. Coloque o nome do seu personagem e entre.`;
+    aviso.classList.remove("oculto");
+    history.replaceState(null, "", location.pathname);   // limpa o link para o convite não "grudar"
+  }
 
   const atualizar = () => {
     document.querySelectorAll(".papel").forEach(b => b.classList.toggle("ativo", b.dataset.papel === papel));
@@ -532,23 +634,14 @@ function prepararEntrada() {
   inNome.addEventListener("input", atualizar);
 
   btEntrar.addEventListener("click", () => {
-    estado.mesaNome = inMesa.value.trim();
-    estado.mesaId = slug(estado.mesaNome);
-    estado.papel = papel;
-    guardar("rpg-mesa", estado.mesaNome);
-    guardar("rpg-papel", papel);
-    if (papel === "mestre") {
-      iniciarMestre();
-    } else {
-      estado.jogadorNome = inNome.value.trim();
-      estado.jogadorId = slug(estado.jogadorNome);
-      guardar("rpg-nome", estado.jogadorNome);
-      iniciarJogador();
-    }
+    $("#aviso-convite").classList.add("oculto");
+    entrar({ mesaNome: inMesa.value.trim(), papel, nome: inNome.value.trim() });
   });
 
   document.querySelectorAll(".sair").forEach(b => b.addEventListener("click", sair));
   atualizar();
+  renderRecentes();
+  if (convite) inNome.focus();
 }
 
 function sair() {
@@ -559,6 +652,7 @@ function sair() {
   estado.selecionado = null;
   fecharModal();
   mostrarTela("tela-entrada");
+  renderRecentes();
 }
 
 
@@ -751,6 +845,31 @@ function modalNovoItem() {
   });
 }
 $("#bt-novo").addEventListener("click", modalNovoItem);
+
+// Convite: monta um link com o código da mesa (ex.: ...?mesa=verme).
+// Quem abrir o link cai na tela de entrada com o código já preenchido.
+function modalConvite() {
+  const link = location.origin + location.pathname + "?mesa=" + encodeURIComponent(estado.mesaNome);
+  const podeCompartilhar = !!navigator.share;   // celulares abrem a lista de apps (WhatsApp etc.)
+  abrirModal(`
+    <h3>Convidar jogadores</h3>
+    <p style="color:var(--mutado)">Quem abrir este link já entra com o código da mesa preenchido.</p>
+    <div class="link-convite">${esc(link)}</div>
+    <div class="acoes">
+      ${podeCompartilhar ? `<button id="cv-compartilhar" class="primario">Compartilhar</button>` : ""}
+      <button id="cv-copiar" ${podeCompartilhar ? "" : `class="primario"`}>Copiar link</button>
+      <button id="cv-fechar">Fechar</button>
+    </div>`, caixa => {
+    $("#cv-compartilhar", caixa)?.addEventListener("click", () =>
+      navigator.share({ title: "Inventário RPG", text: `Entre na mesa ${estado.mesaNome}:`, url: link }).catch(() => {}));
+    $("#cv-copiar", caixa).addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(link); toast("Link copiado"); }
+      catch { toast("Não deu para copiar. Segure o link para copiar."); }
+    });
+    $("#cv-fechar", caixa).addEventListener("click", fecharModal);
+  });
+}
+$("#bt-convidar").addEventListener("click", modalConvite);
 
 
 // =====================================================================
