@@ -181,6 +181,19 @@
   .linha-setup input[type=checkbox] { width: 22px; height: 22px; margin: 0; }
   .linha-setup .tirar { padding: 6px 10px; background: transparent; border-color: transparent; color: var(--mutado); }
   .grade-3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; }
+  /* Abas do mestre e bestiário */
+  .abas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 12px 0 4px; }
+  .aba { padding: 10px; }
+  .aba.ativa { border-color: var(--destaque); color: var(--destaque); background: #2b2414; }
+  .monstro { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--borda); border-radius: var(--raio); padding: 8px; cursor: pointer; }
+  .monstro .foto { width: 56px; height: 56px; border-radius: 10px; flex-shrink: 0; font-size: 1.6rem; }
+  .monstro .meio { flex: 1; min-width: 0; }
+  .monstro .nome { font-weight: 600; }
+  .monstro .det { color: var(--mutado); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .monstro .qtd { width: 52px; margin: 0; padding: 8px; text-align: center; }
+  .monstro button { padding: 8px 14px; }
+  .codigo-acervo { font-family: ui-monospace, Menlo, monospace; font-size: 1.1rem; background: var(--card-2); border-radius: 8px; padding: 10px; user-select: all; word-break: break-all; }
+  .ver-monstro { text-decoration: underline dotted; cursor: pointer; }
   .link-convite { word-break: break-all; user-select: all; background: var(--card); border: 1px solid var(--borda); border-radius: 10px; padding: 12px; font-size: .9rem; margin: 12px 0; }
 </style>
 </head>
@@ -221,6 +234,12 @@
       <div style="display:flex; gap:8px"><button id="bt-convidar">🔗 Convidar</button><button class="sair">Sair</button></div>
     </header>
 
+    <div class="abas">
+      <button class="aba ativa" data-aba="mesa">⚔️ Mesa</button>
+      <button class="aba" data-aba="bestiario">🧟 Bestiário</button>
+    </div>
+    <div id="aba-mesa">
+
     <div id="m-combate"></div>
 
     <h2>Jogadores</h2>
@@ -232,6 +251,8 @@
       <button id="bt-novo" class="primario pequeno">+ Novo item</button>
     </div>
     <div id="m-catalogo" class="grade"></div>
+    </div>
+    <div id="aba-bestiario" class="oculto"></div>
   </section>
 
   <!-- ============ TELA 3: JOGADOR ============ -->
@@ -387,9 +408,9 @@ async function comprimirFoto(arquivo, ladoMax = 480, qualidade = 0.7) {
 }
 
 // HTML do quadradinho de foto (ou um 📦 se o item não tiver foto)
-const htmlFoto = (foto, classe = "foto") =>
+const htmlFoto = (foto, classe = "foto", emoji = "📦") =>
   foto ? `<div class="${classe}" style="background-image:url('${foto}')"></div>`
-       : `<div class="${classe}">📦</div>`;
+       : `<div class="${classe}">${emoji}</div>`;
 
 
 // =====================================================================
@@ -492,6 +513,25 @@ function criarBancoLocal() {
       gravar(b);
     },
 
+    // --- Acervo do mestre (vale para todas as mesas) ---
+    ouvirMonstros: (ac, cb) =>
+      ouvir(b => Object.entries(b.acervos?.[ac]?.monstros ?? {}).map(([id, d]) => ({ id, ...d })), cb),
+    async salvarMonstro(ac, dados, id) {
+      const b = lerBanco();
+      b.acervos ??= {};
+      const a = (b.acervos[ac] ??= { monstros: {} });
+      a.monstros ??= {};
+      id ??= novoId();
+      a.monstros[id] = { ...a.monstros[id], ...dados };
+      gravar(b);
+      return id;
+    },
+    async apagarMonstro(ac, id) {
+      const b = lerBanco();
+      delete b.acervos?.[ac]?.monstros?.[id];
+      gravar(b);
+    },
+
     // --- Combate ---
     ouvirCombate: (m, cb) => ouvir(b => mesa(b, m).combate ?? null, cb),
     async iniciarCombate(m, combate) { const b = lerBanco(); mesa(b, m).combate = combate; gravar(b); },
@@ -573,6 +613,20 @@ async function criarBancoFirebase() {
       fs.setDoc(ref(m, "jogadores", id, "inventario", item.id),
         { nome: item.nome, peso: item.peso, qtd: fs.increment(qtd) }, { merge: true }),
 
+    // --- Acervo do mestre: acervos/{codigo}/monstros/{id} (fora de "mesas") ---
+    ouvirMonstros: (ac, cb) =>
+      fs.onSnapshot(fs.collection(db, "acervos", ac, "monstros"),
+        snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))), erro),
+    async salvarMonstro(ac, dados, id) {
+      if (id) {
+        await fs.setDoc(fs.doc(db, "acervos", ac, "monstros", id), dados, { merge: true });
+        return id;
+      }
+      const r = await fs.addDoc(fs.collection(db, "acervos", ac, "monstros"), { ...dados, criadoEm: fs.serverTimestamp() });
+      return r.id;
+    },
+    apagarMonstro: (ac, id) => fs.deleteDoc(fs.doc(db, "acervos", ac, "monstros", id)),
+
     // --- Combate: um documento só, mesas/{codigo}/combate/atual ---
     ouvirCombate: (m, cb) =>
       fs.onSnapshot(ref(m, "combate", "atual"), snap => cb(snap.exists() ? snap.data() : null), erro),
@@ -614,7 +668,10 @@ const estado = {
   pararDeOuvir: [],            // funções para desligar os "ouvintes" ao sair
   pararInvSelecionado: null,
   combate: null,               // combate em andamento (ou null)
-  desfazer: []                 // (mestre) últimas mudanças de vida, para desfazer
+  desfazer: [],                // (mestre) últimas mudanças de vida, para desfazer
+  acervo: ler("rpg-acervo") || null,   // (mestre) código do acervo neste aparelho
+  monstros: [],                // (mestre) monstros do bestiário
+  pararMonstros: null
 };
 
 let banco, modoDemo = false;
@@ -739,6 +796,8 @@ function sair() {
   estado.selecionado = null;
   estado.combate = null;
   estado.desfazer = [];
+  estado.pararMonstros?.();
+  estado.pararMonstros = null;
   fecharModal();
   mostrarTela("tela-entrada");
   renderRecentes();
@@ -751,6 +810,8 @@ function sair() {
 function iniciarMestre() {
   mostrarTela("tela-mestre");
   $("#m-mesa").textContent = estado.mesaNome;
+  mostrarAba("mesa");
+  usarAcervo(estado.acervo);   // bestiário (vale para todas as mesas)
 
   estado.pararDeOuvir.push(banco.ouvirCatalogo(estado.mesaId, itens => {
     estado.catalogo = itens.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
@@ -1043,7 +1104,7 @@ function renderCombateMestre() {
   const c = estado.combate;
   if (!c) {
     caixa.innerHTML = `<button id="cb-iniciar" class="primario" style="margin-top:16px">⚔️ Iniciar combate</button>`;
-    $("#cb-iniciar").addEventListener("click", modalIniciarCombate);
+    $("#cb-iniciar").addEventListener("click", () => modalIniciarCombate());
     return;
   }
   const vez = c.participantes[c.turno];
@@ -1067,6 +1128,7 @@ function renderCombateMestre() {
 
   caixa.querySelectorAll(".part").forEach(linha => {
     const pid = linha.dataset.pid;
+    linha.querySelector("[data-ver]")?.addEventListener("click", () => modalVerMonstro(pid));
     linha.querySelectorAll("[data-acao]").forEach(b => b.addEventListener("click", () => {
       const acao = b.dataset.acao;
       if (acao === "subir") return subirNaOrdem(pid);
@@ -1076,7 +1138,7 @@ function renderCombateMestre() {
   });
   $("#cb-proximo").addEventListener("click", () =>
     banco.atualizarCombate(estado.mesaId, proximoTurno(estado.combate)));
-  $("#cb-reforco").addEventListener("click", modalReforco);
+  $("#cb-reforco").addEventListener("click", () => modalReforco());
   $("#cb-desfazer").addEventListener("click", desfazerVida);
   // Finalizar pede dois toques, para evitar acidente
   let confirmando = false;
@@ -1097,7 +1159,7 @@ function htmlParticipanteMestre(pid, c) {
     <div class="part ${pid === c.turno ? "atual" : ""} ${caido(p) ? "caido" : ""}" data-pid="${esc(pid)}">
       <span class="ini">${esc(p.iniciativa)}</span>
       <div class="meio">
-        <div class="nome">${p.tipo === "jogador" ? "🎒 " : ""}${esc(nome)}</div>
+        <div class="nome">${p.tipo === "jogador" ? "🎒 " + esc(nome) : `<span class="ver-monstro" data-ver>${esc(nome)}</span>`}</div>
         <div class="det">${pv}${pvMax ? " / " + pvMax : ""} PV · ${e.texto}</div>
         ${htmlBarraVida(pv, pvMax)}
       </div>
@@ -1158,39 +1220,52 @@ function modalAjustarVida(pid) {
   });
 }
 
-// Mini-formulário de inimigos: quantidade 3 cria "Zumbi 1", "Zumbi 2", "Zumbi 3"
-const htmlFormInimigo = () => `
-  <div class="grade-3">
-    <label style="margin:0">Nome <input id="fi-nome" maxlength="40" placeholder="ex.: Zumbi"></label>
-    <label style="margin:0">PV <input id="fi-pv" type="text" inputmode="numeric" placeholder="12"></label>
-    <label style="margin:0">Qtd. <input id="fi-qtd" type="text" inputmode="numeric" value="1"></label>
-  </div>
-  <button id="fi-add" style="width:100%; margin-top:8px">+ Adicionar inimigo</button>`;
+// Lista do bestiário para escolher monstros, com campo de quantidade
+function htmlEscolherMonstros() {
+  if (!estado.acervo) return `<p class="vazio">Abra seu acervo na aba 🧟 Bestiário para escolher monstros.</p>`;
+  return `
+    <div class="lista">${estado.monstros.length ? estado.monstros.map(mo => `
+      <div class="monstro" data-escolher="${esc(mo.id)}">
+        ${htmlFoto(mo.foto, "foto", "🧟")}
+        <div class="meio"><div class="nome">${esc(mo.nome)}</div><div class="det">${esc(mo.pvMax)} PV</div></div>
+        <input class="qtd" type="text" inputmode="numeric" value="1" aria-label="Quantidade">
+        <button data-add title="Adicionar">+</button>
+      </div>`).join("") : `<p class="vazio">Seu bestiário está vazio.</p>`}</div>
+    <button id="cm-novo-monstro" style="width:100%; margin-top:8px">+ Novo monstro</button>`;
+}
 
-function ligarFormInimigo(caixa, aoCriar) {
-  $("#fi-add", caixa).addEventListener("click", () => {
-    const nome = $("#fi-nome", caixa).value.trim();
-    const pvMax = parseInt($("#fi-pv", caixa).value, 10);
-    const qtd = Math.min(20, Math.max(1, parseInt($("#fi-qtd", caixa).value, 10) || 1));
-    if (!nome) return toast("Dê um nome ao inimigo.");
-    if (!(pvMax > 0)) return toast("PV inválido.");
-    const novos = [];
-    for (let k = 1; k <= qtd; k++)
-      novos.push({ id: novoIdInimigo() + k, nome: qtd > 1 ? nome + " " + k : nome, pvMax, iniciativa: "" });
-    aoCriar(novos);
-    $("#fi-nome", caixa).value = "";
-    $("#fi-pv", caixa).value = "";
-    $("#fi-qtd", caixa).value = "1";
+// Cria as cópias que entram na luta: Zumbi × 3 → Zumbi 1, Zumbi 2, Zumbi 3.
+// "jaExistem" = quantos desse monstro já estão na luta (continua a numeração).
+function criarCopias(mo, qtd, jaExistem) {
+  const numerar = qtd > 1 || jaExistem > 0;
+  return Array.from({ length: qtd }, (_, k) => ({
+    id: novoIdInimigo() + k,
+    monstroId: mo.id,
+    nome: numerar ? mo.nome + " " + (jaExistem + k + 1) : mo.nome,
+    pvMax: mo.pvMax,
+    iniciativa: ""
+  }));
+}
+
+function ligarEscolherMonstros(caixa, contar, aoCriar) {
+  caixa.querySelectorAll("[data-escolher]").forEach(linha => {
+    const qtdInput = linha.querySelector(".qtd");
+    linha.querySelector("[data-add]").addEventListener("click", () => {
+      const mo = estado.monstros.find(m => m.id === linha.dataset.escolher);
+      const qtd = Math.min(20, Math.max(1, parseInt(qtdInput.value, 10) || 1));
+      if (mo) aoCriar(criarCopias(mo, qtd, contar(mo.id)));
+      qtdInput.value = "1";
+    });
   });
 }
 
-// Linhas dos inimigos ainda em montagem, cada uma com o campo de iniciativa
+// Linhas dos inimigos já escolhidos, cada uma com o campo de iniciativa
 const htmlLinhasInimigos = lista => lista.length ? lista.map(i => `
   <div class="linha-setup">
     <span class="nome">${esc(i.nome)} <span style="color:var(--mutado)">(${i.pvMax} PV)</span></span>
     <input type="text" inputmode="numeric" placeholder="Inic." data-ini-inim="${esc(i.id)}" value="${esc(i.iniciativa)}">
     <button class="tirar" data-tirar-inim="${esc(i.id)}" title="Tirar">✕</button>
-  </div>`).join("") : `<p class="vazio">Nenhum inimigo ainda.</p>`;
+  </div>`).join("") : `<p class="vazio">Nenhum inimigo ainda. Escolha no bestiário abaixo.</p>`;
 
 function ligarLinhasInimigos(caixaLista, lista, redesenhar) {
   caixaLista.querySelectorAll("[data-ini-inim]").forEach(inp => inp.addEventListener("input", () => {
@@ -1204,29 +1279,51 @@ function ligarLinhasInimigos(caixaLista, lista, redesenhar) {
   }));
 }
 
-function modalIniciarCombate() {
-  const inimigos = [];
+// "rascunho" guarda o que já foi preenchido, para não perder nada quando o
+// mestre sai para criar um monstro novo e volta.
+function modalIniciarCombate(rascunho = { inimigos: [], jogadores: {} }) {
+  const inimigos = rascunho.inimigos;
   abrirModal(`
     <h3>Iniciar combate</h3>
     <p style="color:var(--mutado)">Marque quem participa e digite a iniciativa que saiu nos dados.</p>
     <h2>Jogadores</h2>
-    <div>${estado.jogadores.length ? estado.jogadores.map(j => `
+    <div>${estado.jogadores.length ? estado.jogadores.map(j => {
+      const r = rascunho.jogadores[j.id];
+      return `
       <div class="linha-setup">
-        <input type="checkbox" data-jog="${esc(j.id)}" checked>
+        <input type="checkbox" data-jog="${esc(j.id)}" ${r?.marcado === false ? "" : "checked"}>
         <span class="nome">${esc(j.nome)}</span>
-        <input type="text" inputmode="numeric" placeholder="Inic." data-ini-jog="${esc(j.id)}">
-      </div>`).join("") : `<p class="vazio">Nenhum jogador entrou na mesa ainda.</p>`}</div>
+        <input type="text" inputmode="numeric" placeholder="Inic." data-ini-jog="${esc(j.id)}" value="${esc(r?.iniciativa ?? "")}">
+      </div>`;
+    }).join("") : `<p class="vazio">Nenhum jogador entrou na mesa ainda.</p>`}</div>
     <h2>Inimigos</h2>
     <div id="ic-inimigos"></div>
-    ${htmlFormInimigo()}
+    <h2>Bestiário</h2>
+    ${htmlEscolherMonstros()}
     <div class="acoes">
       <button id="ic-comecar" class="primario">Começar combate</button>
       <button id="ic-cancelar">Cancelar</button>
     </div>`, caixa => {
     const lista = $("#ic-inimigos", caixa);
     const desenhar = () => { lista.innerHTML = htmlLinhasInimigos(inimigos); ligarLinhasInimigos(lista, inimigos, desenhar); };
-    ligarFormInimigo(caixa, novos => { inimigos.push(...novos); desenhar(); });
+    const contar = id => inimigos.filter(i => i.monstroId === id).length;
+    ligarEscolherMonstros(caixa, contar, novos => { inimigos.push(...novos); desenhar(); });
     desenhar();
+
+    const guardarRascunho = () => {
+      for (const chk of caixa.querySelectorAll("[data-jog]"))
+        rascunho.jogadores[chk.dataset.jog] = {
+          marcado: chk.checked,
+          iniciativa: caixa.querySelector(`[data-ini-jog="${chk.dataset.jog}"]`).value
+        };
+    };
+    // Monstro improvisado: cadastra no bestiário e já entra na luta
+    $("#cm-novo-monstro", caixa)?.addEventListener("click", () => {
+      guardarRascunho();
+      modalMonstro(null,
+        (id, dados) => { inimigos.push(...criarCopias({ id, ...dados }, 1, contar(id))); modalIniciarCombate(rascunho); },
+        () => modalIniciarCombate(rascunho));
+    });
 
     $("#ic-comecar", caixa).addEventListener("click", async e => {
       const participantes = {};
@@ -1240,7 +1337,8 @@ function modalIniciarCombate() {
       for (const i of inimigos) {
         const ini = lerIniciativa(i.iniciativa);
         if (ini === null) return toast("Falta a iniciativa de " + i.nome + ".");
-        participantes[i.id] = { tipo: "inimigo", nome: i.nome, iniciativa: ini, pv: i.pvMax, pvMax: i.pvMax };
+        // Cópia do monstro: mudar o bestiário depois não afeta esta luta
+        participantes[i.id] = { tipo: "inimigo", monstroId: i.monstroId, nome: i.nome, iniciativa: ini, pv: i.pvMax, pvMax: i.pvMax };
       }
       if (!Object.keys(participantes).length) return toast("Ninguém no combate ainda.");
       e.target.disabled = true;
@@ -1259,31 +1357,42 @@ function modalIniciarCombate() {
   });
 }
 
-// Reforços no meio da luta: entram na fila na posição da iniciativa
-function modalReforco() {
-  const novos = [];
+// Reforços no meio da luta: escolhidos no bestiário, entram na posição da iniciativa
+function modalReforco(rascunho = { novos: [] }) {
+  const novos = rascunho.novos;
   abrirModal(`
     <h3>Adicionar inimigo</h3>
     <p style="color:var(--mutado)">Ele entra na fila na posição da iniciativa.</p>
-    ${htmlFormInimigo()}
-    <div id="rf-lista" style="margin-top:8px"></div>
+    <div id="rf-lista"></div>
+    <h2>Bestiário</h2>
+    ${htmlEscolherMonstros()}
     <div class="acoes">
       <button id="rf-ok" class="primario">Adicionar ao combate</button>
       <button id="rf-cancelar">Cancelar</button>
     </div>`, caixa => {
     const lista = $("#rf-lista", caixa);
     const desenhar = () => { lista.innerHTML = htmlLinhasInimigos(novos); ligarLinhasInimigos(lista, novos, desenhar); };
-    ligarFormInimigo(caixa, n => { novos.push(...n); desenhar(); });
+    // Conta os que já estão lutando + os escolhidos agora, para continuar a numeração
+    const contar = id => Object.values(estado.combate?.participantes ?? {}).filter(p => p.monstroId === id).length
+      + novos.filter(i => i.monstroId === id).length;
+    ligarEscolherMonstros(caixa, contar, n => { novos.push(...n); desenhar(); });
     desenhar();
 
+    $("#cm-novo-monstro", caixa)?.addEventListener("click", () => {
+      modalMonstro(null,
+        (id, dados) => { novos.push(...criarCopias({ id, ...dados }, 1, contar(id))); modalReforco(rascunho); },
+        () => modalReforco(rascunho));
+    });
+
     $("#rf-ok", caixa).addEventListener("click", async e => {
-      if (!novos.length) return toast("Adicione pelo menos um inimigo.");
+      if (!estado.combate) return fecharModal();
+      if (!novos.length) return toast("Escolha pelo menos um inimigo.");
       for (const i of novos) if (lerIniciativa(i.iniciativa) === null) return toast("Falta a iniciativa de " + i.nome + ".");
       e.target.disabled = true;
       const partes = { ...estado.combate.participantes };
       let ordem = [...estado.combate.ordem];
       for (const i of novos) {
-        const dados = { tipo: "inimigo", nome: i.nome, iniciativa: lerIniciativa(i.iniciativa), pv: i.pvMax, pvMax: i.pvMax };
+        const dados = { tipo: "inimigo", monstroId: i.monstroId, nome: i.nome, iniciativa: lerIniciativa(i.iniciativa), pv: i.pvMax, pvMax: i.pvMax };
         // Entra antes do primeiro que tem iniciativa menor
         let pos = ordem.findIndex(id => (partes[id]?.iniciativa ?? -Infinity) < dados.iniciativa);
         if (pos < 0) pos = ordem.length;
@@ -1295,6 +1404,174 @@ function modalReforco() {
       fecharModal();
     });
     $("#rf-cancelar", caixa).addEventListener("click", fecharModal);
+  });
+}
+
+// Ficha do monstro durante a luta (tocar no nome dele)
+function modalVerMonstro(pid) {
+  const p = estado.combate?.participantes[pid];
+  if (!p) return;
+  const mo = estado.monstros.find(m => m.id === p.monstroId);
+  abrirModal(`
+    <h3>${esc(p.nome)}</h3>
+    <div style="color:var(--mutado)">${p.pv} / ${p.pvMax} PV</div>
+    ${mo?.foto ? `<img class="foto-grande" src="${mo.foto}" alt="">` : ""}
+    ${mo?.notas ? `<p style="white-space:pre-wrap">${esc(mo.notas)}</p>`
+      : `<p class="vazio">${mo ? "Sem notas." : "Este monstro não está mais no bestiário."}</p>`}
+    <div class="acoes"><button id="vm-fechar">Fechar</button></div>`,
+    cx => $("#vm-fechar", cx).addEventListener("click", fecharModal));
+}
+
+
+// =====================================================================
+// PARTE 7C — ACERVO DO MESTRE E BESTIÁRIO
+// ---------------------------------------------------------------------
+// O acervo guarda o que o mestre reaproveita em TODAS as mesas.
+// Fica em acervos/{codigo}/... e o código funciona como uma senha:
+// o app lembra dele neste aparelho; em outro aparelho, é só digitá-lo.
+// =====================================================================
+
+function gerarCodigoAcervo() {
+  const letras = "abcdefghjkmnpqrstuvwxyz23456789";   // sem letras confusas (l, 1, o, 0, i)
+  const bloco = () => Array.from({ length: 4 }, () => letras[Math.floor(Math.random() * letras.length)]).join("");
+  return "acervo-" + bloco() + "-" + bloco();
+}
+
+// Liga (ou desliga, com null) o acervo neste aparelho e passa a ouvir os monstros
+function usarAcervo(codigo) {
+  estado.acervo = codigo ? slug(codigo) : null;
+  guardar("rpg-acervo", estado.acervo || "");
+  estado.pararMonstros?.();
+  estado.pararMonstros = null;
+  estado.monstros = [];
+  if (estado.acervo) {
+    estado.pararMonstros = banco.ouvirMonstros(estado.acervo, lista => {
+      estado.monstros = lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+      renderBestiario();
+    });
+  }
+  renderBestiario();
+}
+
+function mostrarAba(aba) {
+  document.querySelectorAll(".aba").forEach(b => b.classList.toggle("ativa", b.dataset.aba === aba));
+  $("#aba-mesa").classList.toggle("oculto", aba !== "mesa");
+  $("#aba-bestiario").classList.toggle("oculto", aba !== "bestiario");
+}
+document.querySelectorAll(".aba").forEach(b => b.addEventListener("click", () => mostrarAba(b.dataset.aba)));
+
+function renderBestiario() {
+  const caixa = $("#aba-bestiario");
+  if (!caixa) return;
+  if (!estado.acervo) {
+    caixa.innerHTML = `
+      <h2>Seu acervo</h2>
+      <div class="card">
+        <p style="margin-top:0">O bestiário fica no seu <b>acervo</b>, que vale para todas as suas mesas. O acervo é aberto com um código secreto.</p>
+        <button id="ac-gerar" class="primario">Criar acervo novo</button>
+        <p class="divisor">ou, se você já tem um código</p>
+        <label>Código do acervo <input id="ac-codigo" placeholder="acervo-xxxx-xxxx" autocomplete="off"></label>
+        <button id="ac-usar" style="width:100%">Usar este código</button>
+      </div>`;
+    $("#ac-gerar").addEventListener("click", () => { usarAcervo(gerarCodigoAcervo()); toast("Acervo criado. Anote o código!"); });
+    $("#ac-usar").addEventListener("click", () => {
+      const c = $("#ac-codigo").value.trim();
+      if (!c) return toast("Digite o código.");
+      usarAcervo(c);
+    });
+    return;
+  }
+  caixa.innerHTML = `
+    <div class="titulo-linha">
+      <h2>Bestiário</h2>
+      <button id="bt-novo-monstro" class="primario pequeno">+ Novo monstro</button>
+    </div>
+    <div class="lista">${estado.monstros.length ? estado.monstros.map(mo => `
+      <div class="monstro" data-id="${esc(mo.id)}">
+        ${htmlFoto(mo.foto, "foto", "🧟")}
+        <div class="meio">
+          <div class="nome">${esc(mo.nome)}</div>
+          <div class="det">${esc(mo.pvMax)} PV${mo.notas ? " · " + esc(mo.notas) : ""}</div>
+        </div>
+      </div>`).join("") : `<p class="vazio">Nenhum monstro ainda. Toque em “+ Novo monstro” para criar o primeiro.</p>`}</div>
+    <h2>Seu acervo</h2>
+    <div class="card">
+      <p style="margin-top:0; color:var(--mutado)">Anote este código: com ele você abre o mesmo acervo em outro aparelho. Quem souber o código também pode mexer no acervo.</p>
+      <div class="codigo-acervo">${esc(estado.acervo)}</div>
+      <div class="acoes" style="grid-template-columns: 1fr 1fr">
+        <button id="ac-copiar">Copiar código</button>
+        <button id="ac-trocar">Trocar acervo</button>
+      </div>
+    </div>`;
+  $("#bt-novo-monstro").addEventListener("click", () => modalMonstro());
+  caixa.querySelectorAll(".monstro").forEach(el => el.addEventListener("click", () =>
+    modalMonstro(estado.monstros.find(m => m.id === el.dataset.id))));
+  $("#ac-copiar").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(estado.acervo); toast("Código copiado"); }
+    catch { toast("Segure o código para copiar."); }
+  });
+  // Trocar só faz este aparelho esquecer o código; o acervo continua existindo
+  let confirmando = false;
+  $("#ac-trocar").addEventListener("click", e => {
+    if (!confirmando) { confirmando = true; e.target.textContent = "Anotou o código? Toque de novo"; return; }
+    usarAcervo(null);
+  });
+}
+
+// Criar ou editar um monstro. aoSalvar(id, dados) roda depois de salvar
+// (o combate usa para já colocar o monstro na luta); aoCancelar, se desistir.
+function modalMonstro(monstro, aoSalvar, aoCancelar) {
+  if (!estado.acervo) return toast("Abra seu acervo na aba Bestiário primeiro.");
+  const editando = !!monstro;
+  abrirModal(`
+    <h3>${editando ? "Editar monstro" : "Novo monstro"}</h3>
+    <label>Nome <input id="mo-nome" maxlength="40" placeholder="ex.: Zumbi" value="${esc(monstro?.nome ?? "")}"></label>
+    <label>PV máximo <input id="mo-pv" type="text" inputmode="numeric" placeholder="ex.: 12" value="${esc(monstro?.pvMax ?? "")}"></label>
+    <label>Notas (opcional) <textarea id="mo-notas" maxlength="500" placeholder="Ataques, fraquezas, o que carrega...">${esc(monstro?.notas ?? "")}</textarea></label>
+    <label>Foto (opcional) <input id="mo-foto" type="file" accept="image/*"></label>
+    <div id="mo-previa">${monstro?.foto ? htmlFoto(monstro.foto, "foto previa") : ""}</div>
+    <div class="acoes">
+      <button id="mo-salvar" class="primario">Salvar no bestiário</button>
+      ${editando ? `<button id="mo-apagar" class="perigo">Apagar do bestiário</button>` : ""}
+      <button id="mo-cancelar">Cancelar</button>
+    </div>`, caixa => {
+    let foto = monstro?.foto ?? null;
+    $("#mo-foto", caixa).addEventListener("change", async e => {
+      const arquivo = e.target.files[0];
+      if (!arquivo) return;
+      try {
+        foto = await comprimirFoto(arquivo);
+        $("#mo-previa", caixa).innerHTML = htmlFoto(foto, "foto previa");
+      } catch {
+        toast("Não consegui abrir essa imagem. Tente outra.");
+      }
+    });
+    $("#mo-salvar", caixa).addEventListener("click", async e => {
+      const nome = $("#mo-nome", caixa).value.trim();
+      const pvMax = parseInt($("#mo-pv", caixa).value, 10);
+      if (!nome) return toast("Dê um nome ao monstro.");
+      if (!(pvMax > 0)) return toast("PV inválido.");
+      e.target.disabled = true;
+      const dados = { nome, pvMax, notas: $("#mo-notas", caixa).value.trim(), foto };
+      try {
+        const id = await banco.salvarMonstro(estado.acervo, dados, monstro?.id);
+        toast(editando ? "Monstro atualizado" : "Salvo no bestiário: " + nome);
+        fecharModal();
+        aoSalvar?.(id, dados);
+      } catch (erro) {
+        console.error(erro);
+        e.target.disabled = false;
+        toast("Não deu para salvar. Veja sua conexão.");
+      }
+    });
+    let confirmando = false;
+    $("#mo-apagar", caixa)?.addEventListener("click", async e => {
+      if (!confirmando) { confirmando = true; e.target.textContent = "Toque de novo para apagar"; return; }
+      await banco.apagarMonstro(estado.acervo, monstro.id);
+      toast("Apagado do bestiário");
+      fecharModal();
+    });
+    $("#mo-cancelar", caixa).addEventListener("click", () => { fecharModal(); aoCancelar?.(); });
   });
 }
 
