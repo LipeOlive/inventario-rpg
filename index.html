@@ -284,6 +284,14 @@
       </div>
     </div>
 
+    <div class="card" style="margin-top:12px">
+      <div class="carga-linha"><span>💳 Carteira</span><strong id="j-creditos">0 créditos</strong></div>
+      <div class="grade-3" style="grid-template-columns: 1fr 1fr 1fr; margin-top:10px">
+        <button id="cr-gastar" style="white-space:nowrap; padding-inline:4px">− Gastar</button><button id="cr-receber" style="white-space:nowrap; padding-inline:4px">+ Receber</button><button id="cr-transferir" style="white-space:nowrap; padding-inline:4px">↗ Enviar</button>
+      </div>
+      <div id="j-extrato" style="margin-top:8px"></div>
+    </div>
+
     <h2>Mochila</h2>
     <div id="j-inventario" class="lista"></div>
 
@@ -489,7 +497,7 @@ function criarBancoLocal() {
 
     ouvirJogadores: (m, cb) =>
       ouvir(b => Object.entries(mesa(b, m).jogadores)
-        .map(([id, d]) => ({ id, nome: d.nome, capacidade: d.capacidade, pv: d.pv, pvMax: d.pvMax })), cb),
+        .map(([id, d]) => ({ id, nome: d.nome, capacidade: d.capacidade, pv: d.pv, pvMax: d.pvMax, creditos: d.creditos })), cb),
 
     async registrarJogador(m, id, nome) {
       const b = lerBanco(), js = mesa(b, m).jogadores;
@@ -515,6 +523,27 @@ function criarBancoLocal() {
       const entrada = (j.inventario[itemId] ??= { qtd: 0 });
       Object.assign(entrada, dados);   // cópia do item (nome, peso, foto...) na mochila
       entrada.qtd += qtd;
+      gravar(b);
+    },
+
+    // --- Carteira: saldo no jogador + extrato com as últimas movimentações ---
+    ouvirExtrato: (m, id, cb) =>
+      ouvir(b => [...(mesa(b, m).jogadores[id]?.extrato ?? [])].reverse().slice(0, 20), cb),
+    async moverCreditos(m, id, valor, motivo, por) {
+      const b = lerBanco(), j = mesa(b, m).jogadores[id];
+      if (!j) return;
+      j.creditos = (j.creditos ?? 0) + valor;
+      (j.extrato ??= []).push({ valor, motivo, por, quando: Date.now() });
+      gravar(b);
+    },
+    async transferirCreditos(m, de, para, valor, nomeDe, nomePara) {
+      const b = lerBanco(), js = mesa(b, m).jogadores, a = js[de], c = js[para];
+      if (!a || !c) return;
+      const quando = Date.now();
+      a.creditos = (a.creditos ?? 0) - valor;
+      c.creditos = (c.creditos ?? 0) + valor;
+      (a.extrato ??= []).push({ valor: -valor, motivo: "Enviado para " + nomePara, por: nomeDe, quando });
+      (c.extrato ??= []).push({ valor, motivo: "Recebido de " + nomeDe, por: nomeDe, quando });
       gravar(b);
     },
 
@@ -655,6 +684,27 @@ async function criarBancoFirebase() {
         { ...dados, qtd: fs.increment(qtd) }, { merge: true });
     },
 
+    // --- Carteira: saldo em jogadores/{id}.creditos e extrato em jogadores/{id}/extrato ---
+    ouvirExtrato: (m, id, cb) =>
+      fs.onSnapshot(fs.query(col(m, "jogadores", id, "extrato"), fs.orderBy("quando", "desc"), fs.limit(20)),
+        snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))), erro),
+    // Gravação em lote (writeBatch): o saldo e a linha do extrato mudam juntos, ou nenhum dos dois
+    moverCreditos(m, id, valor, motivo, por) {
+      const lote = fs.writeBatch(db);
+      lote.set(ref(m, "jogadores", id), { creditos: fs.increment(valor) }, { merge: true });
+      lote.set(fs.doc(col(m, "jogadores", id, "extrato")), { valor, motivo, por, quando: fs.serverTimestamp() });
+      return lote.commit();
+    },
+    // Transferência: tira de um e põe no outro de uma vez só (nunca some crédito no meio)
+    transferirCreditos(m, de, para, valor, nomeDe, nomePara) {
+      const lote = fs.writeBatch(db);
+      lote.set(ref(m, "jogadores", de), { creditos: fs.increment(-valor) }, { merge: true });
+      lote.set(ref(m, "jogadores", para), { creditos: fs.increment(valor) }, { merge: true });
+      lote.set(fs.doc(col(m, "jogadores", de, "extrato")), { valor: -valor, motivo: "Enviado para " + nomePara, por: nomeDe, quando: fs.serverTimestamp() });
+      lote.set(fs.doc(col(m, "jogadores", para, "extrato")), { valor, motivo: "Recebido de " + nomeDe, por: nomeDe, quando: fs.serverTimestamp() });
+      return lote.commit();
+    },
+
     // --- Gavetas do acervo: acervos/{codigo}/{armas|equipamentos|documentos}/{id} ---
     ouvirAcervo: (ac, gaveta, cb) =>
       fs.onSnapshot(fs.collection(db, "acervos", ac, gaveta),
@@ -742,7 +792,10 @@ const estado = {
   pararMonstros: null,         // desliga todos os "ouvintes" do acervo
   docsSelecionado: [],         // (mestre) documentos do jogador escolhido
   pararDocsSelecionado: null,
-  documentos: []               // (jogador) meus documentos
+  documentos: [],              // (jogador) meus documentos
+  extrato: [],                 // (jogador) minhas últimas movimentações de créditos
+  extratoSelecionado: [],      // (mestre) extrato do jogador escolhido
+  pararExtratoSelecionado: null
 };
 
 let banco, modoDemo = false;
@@ -871,6 +924,8 @@ function sair() {
   estado.pararMonstros = null;
   estado.pararDocsSelecionado?.();
   estado.pararDocsSelecionado = null;
+  estado.pararExtratoSelecionado?.();
+  estado.pararExtratoSelecionado = null;
   fecharModal();
   mostrarTela("tela-entrada");
   renderRecentes();
@@ -913,6 +968,8 @@ function selecionarJogador(id) {
     estado.docsSelecionado = docs;
     renderResumo();
   });
+  estado.pararExtratoSelecionado?.();
+  estado.pararExtratoSelecionado = banco.ouvirExtrato(estado.mesaId, id, ex => { estado.extratoSelecionado = ex; });
   renderJogadoresMestre();
 }
 
@@ -941,6 +998,10 @@ function renderResumo() {
   caixa.innerHTML = `
     <div class="carga-linha"><strong style="font-size:1.05rem">Mochila de ${esc(jogador.nome)}</strong>
       <span>${kg(peso)}${cap ? " / " + kg(cap) : ""}</span></div>
+    <div class="mini">
+      <span>💳 ${textoCreditos(jogador.creditos)}</span>
+      <span style="display:flex; gap:6px"><button data-creditos title="Dar ou cobrar créditos">±</button><button data-extrato>Extrato</button></span>
+    </div>
     ${inv.length ? inv.map(e => `
       <div class="mini">
         <span>${e.qtd}× ${esc(e.nome)} <span style="color:var(--mutado)">(${kg(e.peso * e.qtd)})</span></span>
@@ -958,6 +1019,32 @@ function renderResumo() {
   }));
   caixa.querySelectorAll("[data-tirar-doc]").forEach(b => b.addEventListener("click", () =>
     banco.removerDocumento(estado.mesaId, jogador.id, b.dataset.tirarDoc)));
+
+  // Créditos pelo mestre: dar (recompensa) ou cobrar (compra na narrativa)
+  $("[data-creditos]", caixa).addEventListener("click", () => modalCreditos({
+    titulo: "Créditos de " + esc(jogador.nome),
+    subtitulo: "Saldo: " + textoCreditos(jogador.creditos),
+    botoes: [
+      { texto: "Cobrar", classe: "perigo", acao: async (v, motivo, cx, botao) => {
+          const saldo = estado.jogadores.find(j => j.id === jogador.id)?.creditos ?? 0;
+          // Saldo insuficiente: avisa e pede um segundo toque (vira "fiado")
+          if (v > saldo && !botao.dataset.confirmado) {
+            botao.dataset.confirmado = "1";
+            botao.textContent = "Só tem " + saldo + ". Cobrar mesmo assim?";
+            return false;
+          }
+          await banco.moverCreditos(estado.mesaId, jogador.id, -v, motivo || "Cobrança", "mestre");
+        } },
+      { texto: "Dar", classe: "primario", acao: (v, motivo) =>
+          banco.moverCreditos(estado.mesaId, jogador.id, v, motivo || "Recompensa", "mestre") }
+    ]
+  }));
+  $("[data-extrato]", caixa).addEventListener("click", () => abrirModal(`
+    <h3>Extrato de ${esc(jogador.nome)}</h3>
+    <div style="color:var(--mutado)">Saldo: ${textoCreditos(jogador.creditos)}</div>
+    <div style="margin-top:8px">${htmlExtrato(estado.extratoSelecionado)}</div>
+    <div class="acoes"><button id="ex-fechar">Fechar</button></div>`,
+    cx => $("#ex-fechar", cx).addEventListener("click", fecharModal)));
 }
 
 // Monta as <option> do seletor de jogadores
@@ -1710,14 +1797,20 @@ function modalDocumento(doc) {
 // O que vai para a mochila do jogador: uma CÓPIA do item, sem o preço
 function copiaParaMochila(gaveta, it) {
   const base = { nome: it.nome, peso: it.peso ?? 0, foto: it.foto ?? null, notas: it.notas ?? "", categoria: gaveta === "armas" ? "arma" : "equipamento" };
-  if (gaveta === "armas") Object.assign(base, { tipo: it.tipo, tamanho: it.tamanho, dano: it.dano, municaoId: it.municaoId ?? null });
+  if (gaveta === "armas") Object.assign(base, {
+    tipo: it.tipo, tamanho: it.tamanho, dano: it.dano, municaoId: it.municaoId ?? null,
+    municaoNome: estado.equipamentos.find(e => e.id === it.municaoId)?.nome
+  });
   return limpar(base);
 }
 
-// Ver um item do acervo e mandar para um jogador (documento pode ir para todos)
+// Ver um item do acervo e mandar para um jogador (documento pode ir para todos).
+// Armas e equipamentos podem ser "enviados e cobrados": entrega o item e
+// desconta os créditos num toque só (compra na narrativa).
 function modalEnviarDoAcervo(gaveta, it) {
   const ehDoc = gaveta === "documentos";
   const temJogadores = estado.jogadores.length > 0;
+  const precoUnit = parseInt(it.preco, 10) || 0;
   abrirModal(`
     <h3>${esc(it.nome)}</h3>
     <div style="color:var(--mutado)">${esc(resumoItem(gaveta, it))}</div>
@@ -1725,7 +1818,9 @@ function modalEnviarDoAcervo(gaveta, it) {
     ${it.notas ? `<p style="white-space:pre-wrap">${esc(it.notas)}</p>` : ""}
     ${temJogadores ? `
       <label>Enviar para <select id="en-jogador">${ehDoc ? `<option value="*">Todos os jogadores</option>` : ""}${opcoesJogadores()}</select></label>
-      ${ehDoc ? "" : `<div class="stepper"><button id="en-menos">−</button><output id="en-qtd">1</output><button id="en-mais">+</button></div>`}`
+      ${ehDoc ? "" : `
+        <div class="stepper"><button id="en-menos">−</button><output id="en-qtd">1</output><button id="en-mais">+</button></div>
+        <label>Cobrar créditos (opcional) <input id="en-cobrar" type="text" inputmode="numeric" placeholder="0" value="${precoUnit || ""}"></label>`}`
       : `<p class="vazio">Ainda não há jogadores nesta mesa para receber.</p>`}
     <div class="acoes">
       ${temJogadores ? `<button id="en-enviar" class="primario">Enviar</button>` : ""}
@@ -1733,12 +1828,34 @@ function modalEnviarDoAcervo(gaveta, it) {
       <button id="en-fechar">Fechar</button>
     </div>`, caixa => {
     let qtd = 1;
-    const out = $("#en-qtd", caixa);
-    $("#en-menos", caixa)?.addEventListener("click", () => { qtd = Math.max(1, qtd - 1); out.textContent = qtd; });
-    $("#en-mais", caixa)?.addEventListener("click", () => { qtd += 1; out.textContent = qtd; });
-    $("#en-enviar", caixa)?.addEventListener("click", async e => {
+    let cobrancaEditada = false;   // se o mestre mexeu no valor, a quantidade não muda mais ele
+    const out = $("#en-qtd", caixa), campoCobrar = $("#en-cobrar", caixa), botaoEnviar = $("#en-enviar", caixa);
+    const atualizar = () => {
+      out.textContent = qtd;
+      if (precoUnit && !cobrancaEditada) campoCobrar.value = precoUnit * qtd;
+      if (botaoEnviar) { delete botaoEnviar.dataset.confirmado; botaoEnviar.textContent = "Enviar"; }
+    };
+    $("#en-menos", caixa)?.addEventListener("click", () => { qtd = Math.max(1, qtd - 1); atualizar(); });
+    $("#en-mais", caixa)?.addEventListener("click", () => { qtd += 1; atualizar(); });
+    campoCobrar?.addEventListener("input", () => { cobrancaEditada = true; });
+    $("#en-jogador", caixa)?.addEventListener("change", () => {
+      if (botaoEnviar) { delete botaoEnviar.dataset.confirmado; botaoEnviar.textContent = "Enviar"; }
+    });
+
+    botaoEnviar?.addEventListener("click", async () => {
       const alvo = $("#en-jogador", caixa).value;
-      e.target.disabled = true;
+      const cobrar = ehDoc ? 0 : (parseInt(campoCobrar.value, 10) || 0);
+      if (cobrar > 0) {
+        const jog = estado.jogadores.find(j => j.id === alvo);
+        const saldo = jog?.creditos ?? 0;
+        // Saldo insuficiente: avisa e pede um segundo toque
+        if (cobrar > saldo && !botaoEnviar.dataset.confirmado) {
+          botaoEnviar.dataset.confirmado = "1";
+          botaoEnviar.textContent = jog.nome + " só tem " + saldo + ". Enviar e cobrar mesmo assim?";
+          return;
+        }
+      }
+      botaoEnviar.disabled = true;
       try {
         if (ehDoc) {
           const ids = alvo === "*" ? estado.jogadores.map(j => j.id) : [alvo];
@@ -1747,13 +1864,15 @@ function modalEnviarDoAcervo(gaveta, it) {
           toast("Documento enviado: " + it.nome);
         } else {
           await banco.enviarItem(estado.mesaId, alvo, { id: it.id, ...copiaParaMochila(gaveta, it) }, qtd);
+          if (cobrar > 0)
+            await banco.moverCreditos(estado.mesaId, alvo, -cobrar, "Compra: " + qtd + "× " + it.nome, "mestre");
           const nome = estado.jogadores.find(j => j.id === alvo)?.nome;
-          toast("Enviado: " + qtd + "× " + it.nome + " → " + nome);
+          toast("Enviado: " + qtd + "× " + it.nome + " → " + nome + (cobrar > 0 ? " (−" + cobrar + " créditos)" : ""));
         }
         fecharModal();
       } catch (erro) {
         console.error(erro);
-        e.target.disabled = false;
+        botaoEnviar.disabled = false;
         toast("Não deu para enviar. Veja sua conexão.");
       }
     });
@@ -1909,6 +2028,21 @@ async function iniciarJogador() {
     renderDocumentos();
   }));
 
+  // Carteira: extrato (avisa quando chegam créditos de outra pessoa)
+  let extratoAnterior = null;
+  estado.pararDeOuvir.push(banco.ouvirExtrato(estado.mesaId, estado.jogadorId, ex => {
+    const chave = x => x.id ?? msDe(x.quando) + "|" + x.motivo + "|" + x.valor;
+    if (extratoAnterior)
+      for (const x of ex)
+        if (!extratoAnterior.has(chave(x)) && x.valor > 0 && x.por !== estado.jogadorNome) {
+          toast("💳 +" + x.valor + " créditos" + (x.motivo ? " · " + x.motivo : ""));
+          navigator.vibrate?.(200);
+        }
+    extratoAnterior = new Set(ex.map(chave));
+    estado.extrato = ex;
+    renderCarteira();
+  }));
+
   // Ouve a lista de jogadores para saber a própria capacidade salva
   estado.pararDeOuvir.push(banco.ouvirJogadores(estado.mesaId, jogadores => {
     const eu = jogadores.find(j => j.id === estado.jogadorId);
@@ -1919,6 +2053,7 @@ async function iniciarJogador() {
     estado.jogadores = jogadores;   // para mostrar a vida dos colegas no combate
     renderCarga();
     renderVida(eu);
+    renderCarteira();
     renderCombateJogador();
   }));
 
@@ -1949,7 +2084,7 @@ async function iniciarJogador() {
       }
     }
     anterior = new Map(inv.map(e => [e.itemId, e.qtd]));
-    estado.inventario = inv.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    estado.inventario = inv.filter(e => e.qtd > 0).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     renderMochila();
     renderCarga();
   }));
@@ -2000,20 +2135,41 @@ function renderMochila() {
   const emoji = e => e.categoria === "arma" ? (e.tipo === "fogo" ? "🔫" : "🗡️") : "📦";
   const linhaArma = e => e.categoria === "arma"
     ? `<div class="det">${[TAMANHOS[e.tamanho], e.tipo === "fogo" ? "De fogo" : "Branca", textoDano(e.dano)].filter(Boolean).join(" · ")}</div>` : "";
+  const ehFogo = e => e.categoria === "arma" && e.tipo === "fogo";
+  // A munição é procurada na própria mochila pelo id do equipamento
+  const municaoDe = e => estado.inventario.find(x => x.itemId === e.municaoId)?.qtd ?? 0;
+  const linhaMunicao = e => ehFogo(e) && e.municaoId
+    ? `<div class="det">Munição (${esc(e.municaoNome || "—")}): <b>${municaoDe(e)}</b></div>` : "";
   caixa.innerHTML = estado.inventario.map(e => `
     <div class="linha-item">
       <div data-ver="${esc(e.itemId)}">${htmlFoto(e.foto, "foto", emoji(e))}</div>
       <div class="meio">
         <div class="nome">${esc(e.nome)}</div>
         ${linhaArma(e)}
+        ${linhaMunicao(e)}
         <div class="det">${e.qtd}× · ${kg(e.peso)} cada · total ${kg(e.peso * e.qtd)}</div>
       </div>
-      <button data-largar="${esc(e.itemId)}" title="Largar 1">−</button>
+      <div style="display:flex; flex-direction:column; gap:6px">
+        ${ehFogo(e) ? `<button data-atirar="${esc(e.itemId)}" class="primario pequeno" title="Gasta 1 munição">Atirar</button>` : ""}
+        <button data-largar="${esc(e.itemId)}" title="Largar 1">−</button>
+      </div>
     </div>`).join("");
 
   caixa.querySelectorAll("[data-largar]").forEach(b => b.addEventListener("click", () => {
     const e = estado.inventario.find(x => x.itemId === b.dataset.largar);
     if (e) banco.alterarQtd(estado.mesaId, estado.jogadorId, e.itemId, -1, e.qtd);
+  }));
+  // Atirar: gasta sempre 1 da munição da arma; sem munição, não deixa
+  caixa.querySelectorAll("[data-atirar]").forEach(b => b.addEventListener("click", () => {
+    const arma = estado.inventario.find(x => x.itemId === b.dataset.atirar);
+    if (!arma?.municaoId) return toast("Esta arma não tem munição definida. Fale com o mestre.");
+    const mun = estado.inventario.find(x => x.itemId === arma.municaoId);
+    if (!mun || mun.qtd <= 0) {
+      navigator.vibrate?.([80, 60, 80]);
+      return toast("Sem munição!");
+    }
+    banco.alterarQtd(estado.mesaId, estado.jogadorId, mun.itemId, -1, mun.qtd);
+    toast("💥 Bang! Restam " + (mun.qtd - 1));
   }));
   caixa.querySelectorAll("[data-ver]").forEach(d => d.addEventListener("click", () => {
     const e = estado.inventario.find(x => x.itemId === d.dataset.ver);
@@ -2047,6 +2203,93 @@ function renderDocumentos() {
     if (d) modalVerDocumento(d);
   }));
 }
+
+// =====================================================================
+// CARTEIRA (créditos)
+// =====================================================================
+const textoCreditos = n => (n ?? 0).toLocaleString("pt-BR") + " créditos";
+// Horário do extrato: no Firebase vem como Timestamp; no modo demonstração, como número
+const msDe = q => q?.toMillis ? q.toMillis() : typeof q === "number" ? q : Date.now();
+
+function htmlExtrato(lista) {
+  if (!lista.length) return `<p class="vazio">Nenhuma movimentação ainda.</p>`;
+  return lista.map(x => `
+    <div class="mini">
+      <span>${esc(x.motivo || "—")} <span style="color:var(--mutado)">· ${esc(x.por || "")} · ${tempoAtras(msDe(x.quando))}</span></span>
+      <strong class="${x.valor < 0 ? "status-excesso" : "status-ok"}">${x.valor > 0 ? "+" : ""}${x.valor}</strong>
+    </div>`).join("");
+}
+
+function renderCarteira() {
+  const eu = estado.jogadores.find(j => j.id === estado.jogadorId);
+  $("#j-creditos").textContent = textoCreditos(eu?.creditos);
+  $("#j-extrato").innerHTML = htmlExtrato(estado.extrato.slice(0, 5));
+}
+
+// Janela de créditos: valor, motivo e os botões pedidos.
+// Cada botão tem uma ação(valor, motivo, caixa, botao); se ela devolver false, a janela fica aberta.
+function modalCreditos({ titulo, subtitulo = "", comMotivo = true, destinoHtml = "", botoes }) {
+  abrirModal(`
+    <h3>${titulo}</h3>
+    ${subtitulo ? `<div style="color:var(--mutado)">${subtitulo}</div>` : ""}
+    ${destinoHtml}
+    <label>Créditos <input id="cr-valor" type="text" inputmode="numeric" placeholder="ex.: 30"></label>
+    ${comMotivo ? `<label>Motivo (opcional) <input id="cr-motivo" maxlength="60" placeholder="ex.: espada na vila"></label>` : ""}
+    <div class="acoes" style="grid-template-columns: repeat(${botoes.length}, 1fr)">
+      ${botoes.map((b, i) => `<button data-bt="${i}" class="${b.classe || ""}">${b.texto}</button>`).join("")}
+    </div>
+    <div class="acoes"><button id="cr-cancelar">Cancelar</button></div>`, caixa => {
+    caixa.querySelectorAll("[data-bt]").forEach(el => el.addEventListener("click", async () => {
+      const valor = parseInt($("#cr-valor", caixa).value, 10);
+      if (!(valor > 0)) return toast("Digite um valor maior que zero.");
+      const motivo = $("#cr-motivo", caixa)?.value.trim() ?? "";
+      try {
+        const ok = await botoes[Number(el.dataset.bt)].acao(valor, motivo, caixa, el);
+        if (ok !== false) fecharModal();
+      } catch (erro) {
+        console.error(erro);
+        toast("Não deu certo. Veja sua conexão.");
+      }
+    }));
+    $("#cr-cancelar", caixa).addEventListener("click", fecharModal);
+    $("#cr-valor", caixa).focus();
+  });
+}
+
+const meuSaldo = () => estado.jogadores.find(j => j.id === estado.jogadorId)?.creditos ?? 0;
+
+$("#cr-gastar").addEventListener("click", () => modalCreditos({
+  titulo: "Gastar créditos",
+  subtitulo: "Saldo: " + textoCreditos(meuSaldo()),
+  botoes: [{ texto: "Gastar", classe: "primario", acao: async (v, motivo) => {
+    if (v > meuSaldo()) { toast("Saldo insuficiente."); return false; }
+    await banco.moverCreditos(estado.mesaId, estado.jogadorId, -v, motivo || "Gasto", estado.jogadorNome);
+  } }]
+}));
+
+$("#cr-receber").addEventListener("click", () => modalCreditos({
+  titulo: "Receber créditos",
+  botoes: [{ texto: "Receber", classe: "primario", acao: (v, motivo) =>
+    banco.moverCreditos(estado.mesaId, estado.jogadorId, v, motivo || "Recebido", estado.jogadorNome) }]
+}));
+
+$("#cr-transferir").addEventListener("click", () => {
+  const colegas = estado.jogadores.filter(j => j.id !== estado.jogadorId);
+  if (!colegas.length) return toast("Não há outros jogadores na mesa.");
+  modalCreditos({
+    titulo: "Enviar créditos",
+    subtitulo: "Saldo: " + textoCreditos(meuSaldo()),
+    comMotivo: false,
+    destinoHtml: `<label>Para <select id="cr-para">${colegas.map(j => `<option value="${esc(j.id)}">${esc(j.nome)}</option>`).join("")}</select></label>`,
+    botoes: [{ texto: "Enviar", classe: "primario", acao: async (v, _, caixa) => {
+      if (v > meuSaldo()) { toast("Saldo insuficiente."); return false; }
+      const para = $("#cr-para", caixa).value;
+      const nomePara = colegas.find(j => j.id === para)?.nome;
+      await banco.transferirCreditos(estado.mesaId, estado.jogadorId, para, v, estado.jogadorNome, nomePara);
+      toast("Enviado: " + v + " créditos → " + nomePara);
+    } }]
+  });
+});
 
 // Como o zoom de pinça está desligado no app, tocar na imagem aproxima
 function modalVerDocumento(d) {
