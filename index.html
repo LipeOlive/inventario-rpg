@@ -194,6 +194,12 @@
   .monstro button { padding: 8px 14px; }
   .codigo-acervo { font-family: ui-monospace, Menlo, monospace; font-size: 1.1rem; background: var(--card-2); border-radius: 8px; padding: 10px; user-select: all; word-break: break-all; }
   .ver-monstro { text-decoration: underline dotted; cursor: pointer; }
+  /* Acervo: pastas de documentos e visualizador com zoom */
+  .pasta { font-size: 1rem; margin: 18px 0 8px; color: var(--texto); }
+  .doc-zoom { overflow: auto; max-height: 70vh; border-radius: 12px; background: var(--card); margin: 8px 0; }
+  .doc-zoom img { display: block; width: 100%; }
+  .doc-zoom.perto img { width: 250%; max-width: none; }
+  .grade-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .link-convite { word-break: break-all; user-select: all; background: var(--card); border: 1px solid var(--borda); border-radius: 10px; padding: 12px; font-size: .9rem; margin: 12px 0; }
 </style>
 </head>
@@ -236,7 +242,7 @@
 
     <div class="abas">
       <button class="aba ativa" data-aba="mesa">⚔️ Mesa</button>
-      <button class="aba" data-aba="bestiario">🧟 Bestiário</button>
+      <button class="aba" data-aba="acervo">📚 Acervo</button>
     </div>
     <div id="aba-mesa">
 
@@ -245,14 +251,8 @@
     <h2>Jogadores</h2>
     <div id="m-jogadores" class="chips"></div>
     <div id="m-resumo" class="card oculto"></div>
-
-    <div class="titulo-linha">
-      <h2>Catálogo</h2>
-      <button id="bt-novo" class="primario pequeno">+ Novo item</button>
     </div>
-    <div id="m-catalogo" class="grade"></div>
-    </div>
-    <div id="aba-bestiario" class="oculto"></div>
+    <div id="aba-acervo" class="oculto"></div>
   </section>
 
   <!-- ============ TELA 3: JOGADOR ============ -->
@@ -286,6 +286,9 @@
 
     <h2>Mochila</h2>
     <div id="j-inventario" class="lista"></div>
+
+    <h2>Documentos</h2>
+    <div id="j-documentos"></div>
   </section>
 </main>
 
@@ -335,7 +338,7 @@ function slug(texto) {
 }
 
 // 2.5 → "2,5 kg"
-const kg = n => (Math.round(n * 10) / 10).toLocaleString("pt-BR") + " kg";
+const kg = n => (n > 0 && n < 0.1 ? Math.round(n * 100) / 100 : Math.round(n * 10) / 10).toLocaleString("pt-BR") + " kg";
 
 // Peso total = soma de (quantidade × peso unitário) de cada item
 const pesoTotal = inventario => inventario.reduce((soma, e) => soma + e.qtd * e.peso, 0);
@@ -508,8 +511,45 @@ function criarBancoLocal() {
       const b = lerBanco(), j = mesa(b, m).jogadores[id];
       if (!j) return;
       j.inventario ??= {};
-      const entrada = (j.inventario[item.id] ??= { nome: item.nome, peso: item.peso, qtd: 0 });
+      const { id: itemId, ...dados } = item;
+      const entrada = (j.inventario[itemId] ??= { qtd: 0 });
+      Object.assign(entrada, dados);   // cópia do item (nome, peso, foto...) na mochila
       entrada.qtd += qtd;
+      gravar(b);
+    },
+
+    // --- Gavetas do acervo: armas, equipamentos, documentos ---
+    ouvirAcervo: (ac, gaveta, cb) =>
+      ouvir(b => Object.entries(b.acervos?.[ac]?.[gaveta] ?? {}).map(([id, d]) => ({ id, ...d })), cb),
+    async salvarNoAcervo(ac, gaveta, dados, id) {
+      const b = lerBanco();
+      b.acervos ??= {};
+      const a = (b.acervos[ac] ??= {});
+      a[gaveta] ??= {};
+      id ??= novoId();
+      a[gaveta][id] = { ...a[gaveta][id], ...dados };
+      gravar(b);
+      return id;
+    },
+    async apagarDoAcervo(ac, gaveta, id) {
+      const b = lerBanco();
+      delete b.acervos?.[ac]?.[gaveta]?.[id];
+      gravar(b);
+    },
+
+    // --- Documentos recebidos por um jogador ---
+    ouvirDocumentos: (m, id, cb) =>
+      ouvir(b => Object.entries(mesa(b, m).jogadores[id]?.documentos ?? {}).map(([docId, d]) => ({ docId, ...d })), cb),
+    async enviarDocumento(m, id, docId, dados) {
+      const b = lerBanco(), j = mesa(b, m).jogadores[id];
+      if (!j) return;
+      j.documentos ??= {};
+      j.documentos[docId] = { ...dados, recebidoEm: Date.now() };
+      gravar(b);
+    },
+    async removerDocumento(m, id, docId) {
+      const b = lerBanco();
+      delete mesa(b, m).jogadores[id]?.documentos?.[docId];
       gravar(b);
     },
 
@@ -609,9 +649,33 @@ async function criarBancoFirebase() {
     // tochas e, no mesmo instante, mais 1, o resultado é 3 — nenhum
     // envio "atropela" o outro. (É o mesmo papel do AppendValueToList
     // no CloudDB do App Inventor.)
-    enviarItem: (m, id, item, qtd) =>
-      fs.setDoc(ref(m, "jogadores", id, "inventario", item.id),
-        { nome: item.nome, peso: item.peso, qtd: fs.increment(qtd) }, { merge: true }),
+    enviarItem: (m, id, item, qtd) => {
+      const { id: itemId, ...dados } = item;   // cópia do item (nome, peso, foto...) vai junto
+      return fs.setDoc(ref(m, "jogadores", id, "inventario", itemId),
+        { ...dados, qtd: fs.increment(qtd) }, { merge: true });
+    },
+
+    // --- Gavetas do acervo: acervos/{codigo}/{armas|equipamentos|documentos}/{id} ---
+    ouvirAcervo: (ac, gaveta, cb) =>
+      fs.onSnapshot(fs.collection(db, "acervos", ac, gaveta),
+        snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))), erro),
+    async salvarNoAcervo(ac, gaveta, dados, id) {
+      if (id) {
+        await fs.setDoc(fs.doc(db, "acervos", ac, gaveta, id), dados, { merge: true });
+        return id;
+      }
+      const r = await fs.addDoc(fs.collection(db, "acervos", ac, gaveta), { ...dados, criadoEm: fs.serverTimestamp() });
+      return r.id;
+    },
+    apagarDoAcervo: (ac, gaveta, id) => fs.deleteDoc(fs.doc(db, "acervos", ac, gaveta, id)),
+
+    // --- Documentos recebidos: mesas/{mesa}/jogadores/{id}/documentos/{docId} ---
+    ouvirDocumentos: (m, id, cb) =>
+      fs.onSnapshot(col(m, "jogadores", id, "documentos"),
+        snap => cb(snap.docs.map(d => ({ docId: d.id, ...d.data() }))), erro),
+    enviarDocumento: (m, id, docId, dados) =>
+      fs.setDoc(ref(m, "jogadores", id, "documentos", docId), { ...dados, recebidoEm: fs.serverTimestamp() }),
+    removerDocumento: (m, id, docId) => fs.deleteDoc(ref(m, "jogadores", id, "documentos", docId)),
 
     // --- Acervo do mestre: acervos/{codigo}/monstros/{id} (fora de "mesas") ---
     ouvirMonstros: (ac, cb) =>
@@ -671,7 +735,14 @@ const estado = {
   desfazer: [],                // (mestre) últimas mudanças de vida, para desfazer
   acervo: ler("rpg-acervo") || null,   // (mestre) código do acervo neste aparelho
   monstros: [],                // (mestre) monstros do bestiário
-  pararMonstros: null
+  armas: [],                   // (mestre) arsenal
+  equipamentos: [],            // (mestre) equipamentos e materiais de craft
+  documentosAcervo: [],        // (mestre) armário de arquivos
+  subAba: "bestiario",         // (mestre) gaveta aberta no acervo
+  pararMonstros: null,         // desliga todos os "ouvintes" do acervo
+  docsSelecionado: [],         // (mestre) documentos do jogador escolhido
+  pararDocsSelecionado: null,
+  documentos: []               // (jogador) meus documentos
 };
 
 let banco, modoDemo = false;
@@ -798,6 +869,8 @@ function sair() {
   estado.desfazer = [];
   estado.pararMonstros?.();
   estado.pararMonstros = null;
+  estado.pararDocsSelecionado?.();
+  estado.pararDocsSelecionado = null;
   fecharModal();
   mostrarTela("tela-entrada");
   renderRecentes();
@@ -811,12 +884,7 @@ function iniciarMestre() {
   mostrarTela("tela-mestre");
   $("#m-mesa").textContent = estado.mesaNome;
   mostrarAba("mesa");
-  usarAcervo(estado.acervo);   // bestiário (vale para todas as mesas)
-
-  estado.pararDeOuvir.push(banco.ouvirCatalogo(estado.mesaId, itens => {
-    estado.catalogo = itens.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-    renderCatalogo();
-  }));
+  usarAcervo(estado.acervo);   // acervo: bestiário, arsenal, equipamentos, arquivos
 
   estado.pararDeOuvir.push(banco.ouvirJogadores(estado.mesaId, jogadores => {
     estado.jogadores = jogadores.sort((a, b) => (a.nome || "").localeCompare(b.nome || "", "pt-BR"));
@@ -838,6 +906,11 @@ function selecionarJogador(id) {
   estado.pararInvSelecionado?.();   // para de ouvir a mochila do jogador anterior
   estado.pararInvSelecionado = banco.ouvirInventario(estado.mesaId, id, inv => {
     estado.inventarioSelecionado = inv;
+    renderResumo();
+  });
+  estado.pararDocsSelecionado?.();
+  estado.pararDocsSelecionado = banco.ouvirDocumentos(estado.mesaId, id, docs => {
+    estado.docsSelecionado = docs;
     renderResumo();
   });
   renderJogadoresMestre();
@@ -872,136 +945,24 @@ function renderResumo() {
       <div class="mini">
         <span>${e.qtd}× ${esc(e.nome)} <span style="color:var(--mutado)">(${kg(e.peso * e.qtd)})</span></span>
         <button data-tirar="${esc(e.itemId)}" title="Tirar 1">−</button>
-      </div>`).join("") : `<p class="vazio">Mochila vazia.</p>`}`;
+      </div>`).join("") : `<p class="vazio">Mochila vazia.</p>`}
+    ${estado.docsSelecionado.map(d => `
+      <div class="mini">
+        <span>📄 ${esc(d.nome)}</span>
+        <button data-tirar-doc="${esc(d.docId)}" title="Retirar documento">✕</button>
+      </div>`).join("")}`;
 
   caixa.querySelectorAll("[data-tirar]").forEach(b => b.addEventListener("click", () => {
     const e = inv.find(x => x.itemId === b.dataset.tirar);
     if (e) banco.alterarQtd(estado.mesaId, jogador.id, e.itemId, -1, e.qtd);
   }));
-}
-
-function renderCatalogo() {
-  const caixa = $("#m-catalogo");
-  if (!estado.catalogo.length) {
-    caixa.innerHTML = `<p class="vazio">Catálogo vazio. Toque em “+ Novo item” para criar o primeiro.</p>`;
-    return;
-  }
-  caixa.innerHTML = estado.catalogo.map(item => `
-    <button class="item-card" data-id="${esc(item.id)}">
-      ${htmlFoto(item.foto)}
-      <div class="info"><div class="nome">${esc(item.nome)}</div><div class="peso">${kg(item.peso)}</div></div>
-    </button>`).join("");
-  caixa.querySelectorAll(".item-card").forEach(b => b.addEventListener("click", () => {
-    const item = estado.catalogo.find(i => i.id === b.dataset.id);
-    if (item) modalEnviar(item);
-  }));
+  caixa.querySelectorAll("[data-tirar-doc]").forEach(b => b.addEventListener("click", () =>
+    banco.removerDocumento(estado.mesaId, jogador.id, b.dataset.tirarDoc)));
 }
 
 // Monta as <option> do seletor de jogadores
 const opcoesJogadores = () => estado.jogadores.map(j =>
   `<option value="${esc(j.id)}" ${j.id === estado.selecionado ? "selected" : ""}>${esc(j.nome)}</option>`).join("");
-
-function modalEnviar(item) {
-  const temJogadores = estado.jogadores.length > 0;
-  abrirModal(`
-    <h3>${esc(item.nome)}</h3>
-    <div style="color:var(--mutado)">${kg(item.peso)} cada</div>
-    ${item.foto ? `<img class="foto-grande" src="${item.foto}" alt="">` : ""}
-    ${item.descricao ? `<p>${esc(item.descricao)}</p>` : ""}
-    ${temJogadores ? `
-      <label>Enviar para <select id="env-jogador">${opcoesJogadores()}</select></label>
-      <div class="stepper">
-        <button id="env-menos">−</button><output id="env-qtd">1</output><button id="env-mais">+</button>
-      </div>` : `<p class="vazio">Ainda não há jogadores para receber itens.</p>`}
-    <div class="acoes">
-      ${temJogadores ? `<button id="env-enviar" class="primario">Enviar</button>` : ""}
-      <button id="env-apagar" class="perigo">Apagar do catálogo</button>
-      <button id="env-fechar">Fechar</button>
-    </div>`, caixa => {
-    let qtd = 1;
-    const out = $("#env-qtd", caixa);
-    $("#env-menos", caixa)?.addEventListener("click", () => { qtd = Math.max(1, qtd - 1); out.textContent = qtd; });
-    $("#env-mais", caixa)?.addEventListener("click", () => { qtd += 1; out.textContent = qtd; });
-
-    $("#env-enviar", caixa)?.addEventListener("click", async () => {
-      const id = $("#env-jogador", caixa).value;
-      const nome = estado.jogadores.find(j => j.id === id)?.nome;
-      await banco.enviarItem(estado.mesaId, id, item, qtd);
-      toast(`Enviado: ${qtd}× ${item.nome} → ${nome}`);
-      fecharModal();
-    });
-
-    // Apagar pede dois toques, para evitar acidente
-    let confirmando = false;
-    $("#env-apagar", caixa).addEventListener("click", async e => {
-      if (!confirmando) { confirmando = true; e.target.textContent = "Toque de novo para apagar"; return; }
-      await banco.apagarItem(estado.mesaId, item.id);
-      toast("Item apagado do catálogo");
-      fecharModal();
-    });
-    $("#env-fechar", caixa).addEventListener("click", fecharModal);
-  });
-}
-
-function modalNovoItem() {
-  const temJogadores = estado.jogadores.length > 0;
-  abrirModal(`
-    <h3>Novo item</h3>
-    <label>Nome <input id="ni-nome" maxlength="60" placeholder="ex.: Pé de cabra"></label>
-    <label>Peso (kg) <input id="ni-peso" type="text" inputmode="decimal" placeholder="ex.: 2,5"></label>
-    <label>Descrição (opcional) <textarea id="ni-desc" maxlength="300"></textarea></label>
-    <label>Foto (opcional) <input id="ni-foto" type="file" accept="image/*"></label>
-    <div id="ni-previa"></div>
-    ${temJogadores ? `
-      <label class="check"><input id="ni-enviar" type="checkbox"> Enviar já para</label>
-      <select id="ni-jogador">${opcoesJogadores()}</select>` : ""}
-    <div class="acoes">
-      <button id="ni-salvar" class="primario">Salvar no catálogo</button>
-      <button id="ni-cancelar">Cancelar</button>
-    </div>`, caixa => {
-    let foto = null;
-
-    $("#ni-foto", caixa).addEventListener("change", async e => {
-      const arquivo = e.target.files[0];
-      if (!arquivo) return;
-      try {
-        foto = await comprimirFoto(arquivo);
-        $("#ni-previa", caixa).innerHTML = htmlFoto(foto, "foto previa");
-      } catch {
-        foto = null;
-        toast("Não consegui abrir essa imagem. Tente outra.");
-      }
-    });
-
-    $("#ni-salvar", caixa).addEventListener("click", async e => {
-      // Validação: nome obrigatório, peso precisa ser um número ≥ 0
-      const nome = $("#ni-nome", caixa).value.trim();
-      const peso = parseFloat($("#ni-peso", caixa).value.replace(",", "."));
-      if (!nome) return toast("Dê um nome ao item.");
-      if (!Number.isFinite(peso) || peso < 0) return toast("Peso inválido.");
-
-      e.target.disabled = true;   // evita salvar duas vezes com toque duplo
-      const item = { nome, peso, descricao: $("#ni-desc", caixa).value.trim(), foto };
-      try {
-        const id = await banco.salvarItem(estado.mesaId, item);
-        if ($("#ni-enviar", caixa)?.checked) {
-          const jogadorId = $("#ni-jogador", caixa).value;
-          await banco.enviarItem(estado.mesaId, jogadorId, { id, ...item }, 1);
-          toast(`Criado e enviado: ${nome}`);
-        } else {
-          toast(`Salvo no catálogo: ${nome}`);
-        }
-        fecharModal();
-      } catch (erro) {
-        console.error(erro);
-        e.target.disabled = false;
-        toast("Não deu para salvar. Veja sua conexão.");
-      }
-    });
-    $("#ni-cancelar", caixa).addEventListener("click", fecharModal);
-  });
-}
-$("#bt-novo").addEventListener("click", modalNovoItem);
 
 // Convite: monta um link com o código da mesa (ex.: ...?mesa=verme).
 // Quem abrir o link cai na tela de entrada com o código já preenchido.
@@ -1222,7 +1183,7 @@ function modalAjustarVida(pid) {
 
 // Lista do bestiário para escolher monstros, com campo de quantidade
 function htmlEscolherMonstros() {
-  if (!estado.acervo) return `<p class="vazio">Abra seu acervo na aba 🧟 Bestiário para escolher monstros.</p>`;
+  if (!estado.acervo) return `<p class="vazio">Abra seu acervo na aba 📚 Acervo para escolher monstros.</p>`;
   return `
     <div class="lista">${estado.monstros.length ? estado.monstros.map(mo => `
       <div class="monstro" data-escolher="${esc(mo.id)}">
@@ -1437,37 +1398,97 @@ function gerarCodigoAcervo() {
   return "acervo-" + bloco() + "-" + bloco();
 }
 
-// Liga (ou desliga, com null) o acervo neste aparelho e passa a ouvir os monstros
+// Pequenas ferramentas do acervo
+const limpar = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));   // o Firestore não aceita "undefined"
+const lerNumero = v => parseFloat(String(v ?? "").trim().replace(",", "."));
+const TAMANHOS = { pequena: "Pequena", media: "Média", grande: "Grande" };
+const DADOS = [4, 6, 8, 10, 12, 20];
+// { qtd: 2, dado: 6, bonus: 1 } → "2d6+1"
+const textoDano = d => !d ? "" : d.qtd + "d" + d.dado + (d.bonus > 0 ? "+" + d.bonus : d.bonus < 0 ? String(d.bonus) : "");
+
+// Liga (ou desliga, com null) o acervo neste aparelho e passa a ouvir as 4 gavetas
 function usarAcervo(codigo) {
   estado.acervo = codigo ? slug(codigo) : null;
   guardar("rpg-acervo", estado.acervo || "");
   estado.pararMonstros?.();
   estado.pararMonstros = null;
-  estado.monstros = [];
+  estado.monstros = []; estado.armas = []; estado.equipamentos = []; estado.documentosAcervo = [];
   if (estado.acervo) {
-    estado.pararMonstros = banco.ouvirMonstros(estado.acervo, lista => {
-      estado.monstros = lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-      renderBestiario();
-    });
+    const porNome = lista => lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    const paradas = [
+      banco.ouvirMonstros(estado.acervo, l => { estado.monstros = porNome(l); renderAcervo(); }),
+      banco.ouvirAcervo(estado.acervo, "armas", l => { estado.armas = porNome(l); renderAcervo(); }),
+      banco.ouvirAcervo(estado.acervo, "equipamentos", l => { estado.equipamentos = porNome(l); renderAcervo(); }),
+      banco.ouvirAcervo(estado.acervo, "documentos", l => { estado.documentosAcervo = porNome(l); renderAcervo(); })
+    ];
+    estado.pararMonstros = () => paradas.forEach(parar => parar());
   }
-  renderBestiario();
+  renderAcervo();
 }
 
 function mostrarAba(aba) {
   document.querySelectorAll(".aba").forEach(b => b.classList.toggle("ativa", b.dataset.aba === aba));
   $("#aba-mesa").classList.toggle("oculto", aba !== "mesa");
-  $("#aba-bestiario").classList.toggle("oculto", aba !== "bestiario");
+  $("#aba-acervo").classList.toggle("oculto", aba !== "acervo");
 }
 document.querySelectorAll(".aba").forEach(b => b.addEventListener("click", () => mostrarAba(b.dataset.aba)));
 
-function renderBestiario() {
-  const caixa = $("#aba-bestiario");
+// As 4 gavetas do acervo
+const GAVETAS = [
+  { id: "bestiario",    rotulo: "🧟 Bestiário",    titulo: "Bestiário",           novo: "+ Novo monstro",     lista: () => estado.monstros },
+  { id: "armas",        rotulo: "🗡️ Arsenal",      titulo: "Arsenal",             novo: "+ Nova arma",        lista: () => estado.armas },
+  { id: "equipamentos", rotulo: "🎒 Equipamentos", titulo: "Equipamentos",        novo: "+ Novo equipamento", lista: () => estado.equipamentos },
+  { id: "documentos",   rotulo: "📄 Arquivos",     titulo: "Armário de arquivos", novo: "+ Novo documento",   lista: () => estado.documentosAcervo }
+];
+
+// Linha de resumo que aparece embaixo do nome (só o mestre vê o preço)
+function resumoItem(gaveta, it) {
+  const preco = it.preco != null ? it.preco + " créditos" : null;
+  if (gaveta === "bestiario") return [it.pvMax + " PV", it.notas].filter(Boolean).join(" · ");
+  if (gaveta === "armas") {
+    const mun = it.tipo === "fogo" ? estado.equipamentos.find(e => e.id === it.municaoId)?.nome : null;
+    return [TAMANHOS[it.tamanho], it.tipo === "fogo" ? "De fogo" : "Branca", textoDano(it.dano), kg(it.peso), mun && "usa " + mun, preco].filter(Boolean).join(" · ");
+  }
+  if (gaveta === "equipamentos") return [kg(it.peso), it.craft && "material de craft", preco].filter(Boolean).join(" · ");
+  return it.pasta || "Sem pasta";
+}
+
+const emojiDe = (gaveta, it) => gaveta === "bestiario" ? "🧟" : gaveta === "armas" ? (it.tipo === "fogo" ? "🔫" : "🗡️") : gaveta === "documentos" ? "📄" : "🎒";
+
+function htmlGaveta(gaveta) {
+  const g = GAVETAS.find(x => x.id === gaveta);
+  const lista = g.lista();
+  const topo = `<div class="titulo-linha"><h2>${g.titulo}</h2><button id="bt-novo-ac" class="primario pequeno">${g.novo}</button></div>`;
+  if (!lista.length) return topo + `<p class="vazio">Nada aqui ainda. Toque em “${g.novo}” para criar.</p>`;
+  if (gaveta === "documentos") {
+    // Documentos agrupados por pasta (uma pasta por campanha)
+    const pastas = [...new Set(lista.map(d => d.pasta || "Sem pasta"))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    return topo + pastas.map(p => `
+      <h3 class="pasta">📁 ${esc(p)}</h3>
+      <div class="grade">${lista.filter(d => (d.pasta || "Sem pasta") === p).map(d => `
+        <button class="item-card" data-item="${esc(d.id)}">
+          ${htmlFoto(d.foto, "foto", "📄")}
+          <div class="info"><div class="nome">${esc(d.nome)}</div></div>
+        </button>`).join("")}</div>`).join("");
+  }
+  return topo + `<div class="lista">${lista.map(it => `
+    <div class="monstro" data-item="${esc(it.id)}">
+      ${htmlFoto(it.foto, "foto", emojiDe(gaveta, it))}
+      <div class="meio">
+        <div class="nome">${esc(it.nome)}</div>
+        <div class="det">${esc(resumoItem(gaveta, it))}</div>
+      </div>
+    </div>`).join("")}</div>`;
+}
+
+function renderAcervo() {
+  const caixa = $("#aba-acervo");
   if (!caixa) return;
   if (!estado.acervo) {
     caixa.innerHTML = `
       <h2>Seu acervo</h2>
       <div class="card">
-        <p style="margin-top:0">O bestiário fica no seu <b>acervo</b>, que vale para todas as suas mesas. O acervo é aberto com um código secreto.</p>
+        <p style="margin-top:0">Bestiário, arsenal, equipamentos e arquivos ficam no seu <b>acervo</b>, que vale para todas as suas mesas. O acervo é aberto com um código secreto.</p>
         <button id="ac-gerar" class="primario">Criar acervo novo</button>
         <p class="divisor">ou, se você já tem um código</p>
         <label>Código do acervo <input id="ac-codigo" placeholder="acervo-xxxx-xxxx" autocomplete="off"></label>
@@ -1481,19 +1502,12 @@ function renderBestiario() {
     });
     return;
   }
+  const sub = estado.subAba;
   caixa.innerHTML = `
-    <div class="titulo-linha">
-      <h2>Bestiário</h2>
-      <button id="bt-novo-monstro" class="primario pequeno">+ Novo monstro</button>
+    <div class="chips" style="margin-top:12px">${GAVETAS.map(g => `
+      <button class="chip ${g.id === sub ? "ativo" : ""}" data-sub="${g.id}">${g.rotulo} <span style="color:var(--mutado)">${g.lista().length}</span></button>`).join("")}
     </div>
-    <div class="lista">${estado.monstros.length ? estado.monstros.map(mo => `
-      <div class="monstro" data-id="${esc(mo.id)}">
-        ${htmlFoto(mo.foto, "foto", "🧟")}
-        <div class="meio">
-          <div class="nome">${esc(mo.nome)}</div>
-          <div class="det">${esc(mo.pvMax)} PV${mo.notas ? " · " + esc(mo.notas) : ""}</div>
-        </div>
-      </div>`).join("") : `<p class="vazio">Nenhum monstro ainda. Toque em “+ Novo monstro” para criar o primeiro.</p>`}</div>
+    ${htmlGaveta(sub)}
     <h2>Seu acervo</h2>
     <div class="card">
       <p style="margin-top:0; color:var(--mutado)">Anote este código: com ele você abre o mesmo acervo em outro aparelho. Quem souber o código também pode mexer no acervo.</p>
@@ -1503,9 +1517,16 @@ function renderBestiario() {
         <button id="ac-trocar">Trocar acervo</button>
       </div>
     </div>`;
-  $("#bt-novo-monstro").addEventListener("click", () => modalMonstro());
-  caixa.querySelectorAll(".monstro").forEach(el => el.addEventListener("click", () =>
-    modalMonstro(estado.monstros.find(m => m.id === el.dataset.id))));
+
+  caixa.querySelectorAll("[data-sub]").forEach(b => b.addEventListener("click", () => { estado.subAba = b.dataset.sub; renderAcervo(); }));
+  $("#bt-novo-ac").addEventListener("click", () => abrirFormulario(sub));
+  const lista = GAVETAS.find(g => g.id === sub).lista();
+  caixa.querySelectorAll("[data-item]").forEach(el => el.addEventListener("click", () => {
+    const it = lista.find(x => x.id === el.dataset.item);
+    if (!it) return;
+    if (sub === "bestiario") modalMonstro(it);
+    else modalEnviarDoAcervo(sub, it);
+  }));
   $("#ac-copiar").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(estado.acervo); toast("Código copiado"); }
     catch { toast("Segure o código para copiar."); }
@@ -1518,10 +1539,233 @@ function renderBestiario() {
   });
 }
 
+function abrirFormulario(gaveta, item) {
+  if (gaveta === "bestiario") return modalMonstro(item);
+  if (gaveta === "armas") return modalArma(item);
+  if (gaveta === "equipamentos") return modalEquipamento(item);
+  return modalDocumento(item);
+}
+
+// Formulário genérico do acervo: título, campos, imagem e botões.
+// lerCampos(caixa) devolve os dados ou um texto de erro.
+function modalFicha({ titulo, gaveta, item, camposHtml, lerCampos, aoAbrir, ladoFoto = 480, rotuloFoto = "Foto (opcional)", fotoObrigatoria = false }) {
+  if (!estado.acervo) return toast("Abra seu acervo na aba 📚 Acervo primeiro.");
+  abrirModal(`
+    <h3>${titulo}</h3>
+    ${camposHtml}
+    <label>${rotuloFoto} <input id="fx-foto" type="file" accept="image/*"></label>
+    <div id="fx-previa">${item?.foto ? htmlFoto(item.foto, "foto previa") : ""}</div>
+    <div class="acoes">
+      <button id="fx-salvar" class="primario">Salvar no acervo</button>
+      ${item ? `<button id="fx-apagar" class="perigo">Apagar do acervo</button>` : ""}
+      <button id="fx-cancelar">Cancelar</button>
+    </div>`, caixa => {
+    let foto = item?.foto ?? null;
+    aoAbrir?.(caixa);
+    $("#fx-foto", caixa).addEventListener("change", async e => {
+      const arquivo = e.target.files[0];
+      if (!arquivo) return;
+      try {
+        foto = await comprimirFoto(arquivo, ladoFoto, 0.75);
+        $("#fx-previa", caixa).innerHTML = htmlFoto(foto, "foto previa");
+      } catch {
+        toast("Não consegui abrir essa imagem. Tente outra.");
+      }
+    });
+    $("#fx-salvar", caixa).addEventListener("click", async e => {
+      const dados = lerCampos(caixa);
+      if (typeof dados === "string") return toast(dados);
+      if (fotoObrigatoria && !foto) return toast("Escolha a imagem.");
+      e.target.disabled = true;
+      try {
+        await banco.salvarNoAcervo(estado.acervo, gaveta, limpar({ ...dados, foto }), item?.id);
+        toast(item ? "Atualizado" : "Salvo no acervo: " + dados.nome);
+        fecharModal();
+      } catch (erro) {
+        console.error(erro);
+        e.target.disabled = false;
+        toast("Não deu para salvar. Veja sua conexão.");
+      }
+    });
+    let confirmando = false;
+    $("#fx-apagar", caixa)?.addEventListener("click", async e => {
+      if (!confirmando) { confirmando = true; e.target.textContent = "Toque de novo para apagar"; return; }
+      await banco.apagarDoAcervo(estado.acervo, gaveta, item.id);
+      toast("Apagado do acervo");
+      fecharModal();
+    });
+    $("#fx-cancelar", caixa).addEventListener("click", fecharModal);
+  });
+}
+
+const valorDe = (caixa, sel) => $(sel, caixa).value;
+// Preço de referência: vazio = sem preço
+function lerPreco(texto) {
+  if (String(texto).trim() === "") return null;
+  const p = lerNumero(texto);
+  return p >= 0 ? p : NaN;
+}
+
+function modalArma(arma) {
+  const opcoes = (lista, atual) => lista.map(([v, t]) => `<option value="${v}" ${String(v) === String(atual) ? "selected" : ""}>${t}</option>`).join("");
+  const municoes = [["", "Nenhuma"], ...estado.equipamentos.map(e => [e.id, esc(e.nome)])];
+  modalFicha({
+    titulo: arma ? "Editar arma" : "Nova arma",
+    gaveta: "armas",
+    item: arma,
+    camposHtml: `
+      <label>Nome <input id="ar-nome" maxlength="40" placeholder="ex.: Facão" value="${esc(arma?.nome ?? "")}"></label>
+      <div class="grade-2">
+        <label style="margin:0">Tamanho <select id="ar-tamanho">${opcoes(Object.entries(TAMANHOS), arma?.tamanho ?? "media")}</select></label>
+        <label style="margin:0">Tipo <select id="ar-tipo">${opcoes([["branca", "Branca"], ["fogo", "De fogo"]], arma?.tipo ?? "branca")}</select></label>
+      </div>
+      <label>Dano</label>
+      <div class="grade-3">
+        <label style="margin:0">Dados <input id="ar-qtd" type="text" inputmode="numeric" value="${esc(arma?.dano?.qtd ?? 1)}"></label>
+        <label style="margin:0">Dado <select id="ar-dado">${opcoes(DADOS.map(d => [d, "d" + d]), arma?.dano?.dado ?? 6)}</select></label>
+        <label style="margin:0">Bônus <input id="ar-bonus" type="text" inputmode="numeric" placeholder="0" value="${esc(arma?.dano?.bonus || "")}"></label>
+      </div>
+      <label id="ar-municao-campo">Munição que usa <select id="ar-municao">${opcoes(municoes, arma?.municaoId ?? "")}</select></label>
+      <div class="grade-2">
+        <label style="margin:0">Peso (kg) <input id="ar-peso" type="text" inputmode="decimal" placeholder="ex.: 1,5" value="${esc(arma ? String(arma.peso).replace(".", ",") : "")}"></label>
+        <label style="margin:0">Preço (créditos) <input id="ar-preco" type="text" inputmode="decimal" placeholder="opcional" value="${esc(arma?.preco ?? "")}"></label>
+      </div>
+      <label>Notas (opcional) <textarea id="ar-notas" maxlength="500" placeholder="Alcance, regras especiais...">${esc(arma?.notas ?? "")}</textarea></label>`,
+    aoAbrir: caixa => {
+      // A escolha de munição só aparece para arma de fogo
+      const mostrar = () => $("#ar-municao-campo", caixa).classList.toggle("oculto", $("#ar-tipo", caixa).value !== "fogo");
+      $("#ar-tipo", caixa).addEventListener("change", mostrar);
+      mostrar();
+    },
+    lerCampos: caixa => {
+      const nome = valorDe(caixa, "#ar-nome").trim();
+      if (!nome) return "Dê um nome à arma.";
+      const peso = lerNumero(valorDe(caixa, "#ar-peso"));
+      if (!(peso >= 0)) return "Peso inválido.";
+      const qtd = parseInt(valorDe(caixa, "#ar-qtd"), 10);
+      if (!(qtd >= 1 && qtd <= 20)) return "Quantidade de dados inválida (1 a 20).";
+      const bonusTxt = valorDe(caixa, "#ar-bonus").trim();
+      const bonus = bonusTxt === "" ? 0 : parseInt(bonusTxt, 10);
+      if (!Number.isFinite(bonus)) return "Bônus inválido.";
+      const preco = lerPreco(valorDe(caixa, "#ar-preco"));
+      if (Number.isNaN(preco)) return "Preço inválido.";
+      const tipo = valorDe(caixa, "#ar-tipo");
+      return {
+        nome, peso, preco, tipo,
+        tamanho: valorDe(caixa, "#ar-tamanho"),
+        dano: { qtd, dado: Number(valorDe(caixa, "#ar-dado")), bonus },
+        municaoId: tipo === "fogo" ? (valorDe(caixa, "#ar-municao") || null) : null,
+        notas: valorDe(caixa, "#ar-notas").trim()
+      };
+    }
+  });
+}
+
+function modalEquipamento(eq) {
+  modalFicha({
+    titulo: eq ? "Editar equipamento" : "Novo equipamento",
+    gaveta: "equipamentos",
+    item: eq,
+    camposHtml: `
+      <label>Nome <input id="eq-nome" maxlength="40" placeholder="ex.: Lanterna" value="${esc(eq?.nome ?? "")}"></label>
+      <div class="grade-2">
+        <label style="margin:0">Peso (kg) <input id="eq-peso" type="text" inputmode="decimal" placeholder="ex.: 0,5" value="${esc(eq ? String(eq.peso).replace(".", ",") : "")}"></label>
+        <label style="margin:0">Preço (créditos) <input id="eq-preco" type="text" inputmode="decimal" placeholder="opcional" value="${esc(eq?.preco ?? "")}"></label>
+      </div>
+      <label class="check"><input id="eq-craft" type="checkbox" ${eq?.craft ? "checked" : ""}> Material de craft</label>
+      <label>Notas (opcional) <textarea id="eq-notas" maxlength="500">${esc(eq?.notas ?? "")}</textarea></label>`,
+    lerCampos: caixa => {
+      const nome = valorDe(caixa, "#eq-nome").trim();
+      if (!nome) return "Dê um nome ao equipamento.";
+      const peso = lerNumero(valorDe(caixa, "#eq-peso"));
+      if (!(peso >= 0)) return "Peso inválido.";
+      const preco = lerPreco(valorDe(caixa, "#eq-preco"));
+      if (Number.isNaN(preco)) return "Preço inválido.";
+      return { nome, peso, preco, craft: $("#eq-craft", caixa).checked, notas: valorDe(caixa, "#eq-notas").trim() };
+    }
+  });
+}
+
+function modalDocumento(doc) {
+  const pastas = [...new Set(estado.documentosAcervo.map(d => d.pasta).filter(Boolean))];
+  modalFicha({
+    titulo: doc ? "Editar documento" : "Novo documento",
+    gaveta: "documentos",
+    item: doc,
+    ladoFoto: 1400,            // documento precisa de mais resolução para dar para ler
+    rotuloFoto: "Imagem do documento",
+    fotoObrigatoria: true,
+    camposHtml: `
+      <label>Nome <input id="dc-nome" maxlength="60" placeholder="ex.: Carta do V.E.R.M.E" value="${esc(doc?.nome ?? "")}"></label>
+      <label>Pasta (campanha) <input id="dc-pasta" list="lista-pastas" maxlength="40" placeholder="ex.: V.E.R.M.E" value="${esc(doc?.pasta ?? "")}"></label>
+      <datalist id="lista-pastas">${pastas.map(p => `<option value="${esc(p)}">`).join("")}</datalist>`,
+    lerCampos: caixa => {
+      const nome = valorDe(caixa, "#dc-nome").trim();
+      if (!nome) return "Dê um nome ao documento.";
+      return { nome, pasta: valorDe(caixa, "#dc-pasta").trim() };
+    }
+  });
+}
+
+// O que vai para a mochila do jogador: uma CÓPIA do item, sem o preço
+function copiaParaMochila(gaveta, it) {
+  const base = { nome: it.nome, peso: it.peso ?? 0, foto: it.foto ?? null, notas: it.notas ?? "", categoria: gaveta === "armas" ? "arma" : "equipamento" };
+  if (gaveta === "armas") Object.assign(base, { tipo: it.tipo, tamanho: it.tamanho, dano: it.dano, municaoId: it.municaoId ?? null });
+  return limpar(base);
+}
+
+// Ver um item do acervo e mandar para um jogador (documento pode ir para todos)
+function modalEnviarDoAcervo(gaveta, it) {
+  const ehDoc = gaveta === "documentos";
+  const temJogadores = estado.jogadores.length > 0;
+  abrirModal(`
+    <h3>${esc(it.nome)}</h3>
+    <div style="color:var(--mutado)">${esc(resumoItem(gaveta, it))}</div>
+    ${it.foto ? `<img class="foto-grande" src="${it.foto}" alt="">` : ""}
+    ${it.notas ? `<p style="white-space:pre-wrap">${esc(it.notas)}</p>` : ""}
+    ${temJogadores ? `
+      <label>Enviar para <select id="en-jogador">${ehDoc ? `<option value="*">Todos os jogadores</option>` : ""}${opcoesJogadores()}</select></label>
+      ${ehDoc ? "" : `<div class="stepper"><button id="en-menos">−</button><output id="en-qtd">1</output><button id="en-mais">+</button></div>`}`
+      : `<p class="vazio">Ainda não há jogadores nesta mesa para receber.</p>`}
+    <div class="acoes">
+      ${temJogadores ? `<button id="en-enviar" class="primario">Enviar</button>` : ""}
+      <button id="en-editar">Editar</button>
+      <button id="en-fechar">Fechar</button>
+    </div>`, caixa => {
+    let qtd = 1;
+    const out = $("#en-qtd", caixa);
+    $("#en-menos", caixa)?.addEventListener("click", () => { qtd = Math.max(1, qtd - 1); out.textContent = qtd; });
+    $("#en-mais", caixa)?.addEventListener("click", () => { qtd += 1; out.textContent = qtd; });
+    $("#en-enviar", caixa)?.addEventListener("click", async e => {
+      const alvo = $("#en-jogador", caixa).value;
+      e.target.disabled = true;
+      try {
+        if (ehDoc) {
+          const ids = alvo === "*" ? estado.jogadores.map(j => j.id) : [alvo];
+          for (const j of ids)
+            await banco.enviarDocumento(estado.mesaId, j, it.id, limpar({ nome: it.nome, foto: it.foto, pasta: it.pasta }));
+          toast("Documento enviado: " + it.nome);
+        } else {
+          await banco.enviarItem(estado.mesaId, alvo, { id: it.id, ...copiaParaMochila(gaveta, it) }, qtd);
+          const nome = estado.jogadores.find(j => j.id === alvo)?.nome;
+          toast("Enviado: " + qtd + "× " + it.nome + " → " + nome);
+        }
+        fecharModal();
+      } catch (erro) {
+        console.error(erro);
+        e.target.disabled = false;
+        toast("Não deu para enviar. Veja sua conexão.");
+      }
+    });
+    $("#en-editar", caixa).addEventListener("click", () => abrirFormulario(gaveta, it));
+    $("#en-fechar", caixa).addEventListener("click", fecharModal);
+  });
+}
+
 // Criar ou editar um monstro. aoSalvar(id, dados) roda depois de salvar
 // (o combate usa para já colocar o monstro na luta); aoCancelar, se desistir.
 function modalMonstro(monstro, aoSalvar, aoCancelar) {
-  if (!estado.acervo) return toast("Abra seu acervo na aba Bestiário primeiro.");
+  if (!estado.acervo) return toast("Abra seu acervo na aba 📚 Acervo primeiro.");
   const editando = !!monstro;
   abrirModal(`
     <h3>${editando ? "Editar monstro" : "Novo monstro"}</h3>
@@ -1654,10 +1898,15 @@ async function iniciarJogador() {
   $("#j-nome").textContent = estado.jogadorNome;
   await banco.registrarJogador(estado.mesaId, estado.jogadorId, estado.jogadorNome);
 
-  // O jogador também ouve o catálogo, só para pegar as fotos e descrições
-  estado.pararDeOuvir.push(banco.ouvirCatalogo(estado.mesaId, itens => {
-    estado.catalogo = itens;
-    renderMochila();
+  // Documentos recebidos (avisa quando chega um novo)
+  let docsAnteriores = null;
+  estado.pararDeOuvir.push(banco.ouvirDocumentos(estado.mesaId, estado.jogadorId, docs => {
+    if (docsAnteriores)
+      for (const d of docs)
+        if (!docsAnteriores.has(d.docId)) { toast("📄 Novo documento: " + d.nome); navigator.vibrate?.(200); }
+    docsAnteriores = new Set(docs.map(d => d.docId));
+    estado.documentos = docs.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    renderDocumentos();
   }));
 
   // Ouve a lista de jogadores para saber a própria capacidade salva
@@ -1748,12 +1997,15 @@ function renderMochila() {
     caixa.innerHTML = `<p class="vazio">Sua mochila está vazia. O mestre vai te mandar itens durante o jogo.</p>`;
     return;
   }
-  const fotoDe = id => estado.catalogo.find(i => i.id === id)?.foto;
+  const emoji = e => e.categoria === "arma" ? (e.tipo === "fogo" ? "🔫" : "🗡️") : "📦";
+  const linhaArma = e => e.categoria === "arma"
+    ? `<div class="det">${[TAMANHOS[e.tamanho], e.tipo === "fogo" ? "De fogo" : "Branca", textoDano(e.dano)].filter(Boolean).join(" · ")}</div>` : "";
   caixa.innerHTML = estado.inventario.map(e => `
     <div class="linha-item">
-      <div data-ver="${esc(e.itemId)}">${htmlFoto(fotoDe(e.itemId))}</div>
+      <div data-ver="${esc(e.itemId)}">${htmlFoto(e.foto, "foto", emoji(e))}</div>
       <div class="meio">
         <div class="nome">${esc(e.nome)}</div>
+        ${linhaArma(e)}
         <div class="det">${e.qtd}× · ${kg(e.peso)} cada · total ${kg(e.peso * e.qtd)}</div>
       </div>
       <button data-largar="${esc(e.itemId)}" title="Largar 1">−</button>
@@ -1765,17 +2017,50 @@ function renderMochila() {
   }));
   caixa.querySelectorAll("[data-ver]").forEach(d => d.addEventListener("click", () => {
     const e = estado.inventario.find(x => x.itemId === d.dataset.ver);
-    const item = estado.catalogo.find(i => i.id === d.dataset.ver);
+    if (!e) return;
     abrirModal(`
       <h3>${esc(e.nome)}</h3>
       <div style="color:var(--mutado)">${e.qtd}× · ${kg(e.peso)} cada</div>
-      ${item?.foto ? `<img class="foto-grande" src="${item.foto}" alt="">` : ""}
-      ${item?.descricao ? `<p>${esc(item.descricao)}</p>` : ""}
+      ${linhaArma(e)}
+      ${e.foto ? `<img class="foto-grande" src="${e.foto}" alt="">` : ""}
+      ${e.notas || e.descricao ? `<p style="white-space:pre-wrap">${esc(e.notas || e.descricao)}</p>` : ""}
       <div class="acoes"><button id="ver-fechar">Fechar</button></div>`,
       cx => $("#ver-fechar", cx).addEventListener("click", fecharModal));
   }));
 }
 
+// Documentos do jogador: miniaturas; tocar abre a imagem grande
+function renderDocumentos() {
+  const caixa = $("#j-documentos");
+  if (!caixa) return;
+  if (!estado.documentos.length) {
+    caixa.innerHTML = `<p class="vazio">Nenhum documento ainda.</p>`;
+    return;
+  }
+  caixa.innerHTML = `<div class="grade">${estado.documentos.map(d => `
+    <button class="item-card" data-doc="${esc(d.docId)}">
+      ${htmlFoto(d.foto, "foto", "📄")}
+      <div class="info"><div class="nome">${esc(d.nome)}</div>${d.pasta ? `<div class="peso">📁 ${esc(d.pasta)}</div>` : ""}</div>
+    </button>`).join("")}</div>`;
+  caixa.querySelectorAll("[data-doc]").forEach(b => b.addEventListener("click", () => {
+    const d = estado.documentos.find(x => x.docId === b.dataset.doc);
+    if (d) modalVerDocumento(d);
+  }));
+}
+
+// Como o zoom de pinça está desligado no app, tocar na imagem aproxima
+function modalVerDocumento(d) {
+  abrirModal(`
+    <h3>${esc(d.nome)}</h3>
+    ${d.pasta ? `<div style="color:var(--mutado)">📁 ${esc(d.pasta)}</div>` : ""}
+    ${d.foto ? `<div class="doc-zoom"><img src="${d.foto}" alt=""></div>
+      <p class="vazio" style="text-align:center">Toque na imagem para aproximar ou afastar</p>`
+      : `<p class="vazio">Documento sem imagem.</p>`}
+    <div class="acoes"><button id="vd-fechar">Fechar</button></div>`, cx => {
+    $(".doc-zoom img", cx)?.addEventListener("click", () => $(".doc-zoom", cx).classList.toggle("perto"));
+    $("#vd-fechar", cx).addEventListener("click", fecharModal);
+  });
+}
 
 // =====================================================================
 // PARTE 9 — INÍCIO: escolhe o banco e prepara a tela de entrada
