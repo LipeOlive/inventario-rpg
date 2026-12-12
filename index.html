@@ -201,6 +201,21 @@
   .doc-zoom.perto img { width: 250%; max-width: none; }
   .grade-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .link-convite { word-break: break-all; user-select: all; background: var(--card); border: 1px solid var(--borda); border-radius: 10px; padding: 12px; font-size: .9rem; margin: 12px 0; }
+  /* NPCs */
+  .npc-morto .foto, .apresentacao.npc-morto .foto-grande { filter: grayscale(1) brightness(.55); }
+  .apresentacao { text-align: center; }
+  .apresentacao .rotulo { color: var(--destaque); text-transform: uppercase; letter-spacing: 2px; font-size: .8rem; font-weight: 700; }
+  .modal-caixa .apresentacao .foto-grande { max-height: 60vh; }
+  .apresentacao .sem-foto { font-size: 5rem; padding: 24px 0; }
+  .conexao { display: flex; gap: 6px; align-items: center; }
+  .conexao button { padding: 6px 12px; }
+  .conexao b { min-width: 2.2ch; text-align: center; }
+
+  /* Faixa "nova versão" */
+  .faixa-versao {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 30; border-radius: 0;
+    background: var(--destaque); color: #1a1408; font-weight: 700; border: 0; padding: 12px;
+  }
 </style>
 </head>
 <body>
@@ -297,6 +312,9 @@
 
     <h2>Documentos</h2>
     <div id="j-documentos"></div>
+
+    <h2>Pessoas conhecidas</h2>
+    <div id="j-npcs"></div>
   </section>
 </main>
 
@@ -547,6 +565,43 @@ function criarBancoLocal() {
       gravar(b);
     },
 
+    // --- NPCs apresentados nesta mesa (cópia SEM as notas secretas) ---
+    ouvirNpcsMesa: (m, cb) =>
+      ouvir(b => Object.entries(mesa(b, m).npcs ?? {}).map(([id, d]) => ({ id, ...d })), cb),
+    async apresentarNpc(m, id, dados, ids) {
+      const b = lerBanco(), ms = mesa(b, m);
+      ms.npcs ??= {};
+      const n = (ms.npcs[id] ??= { estado: "vivo" });
+      Object.assign(n, dados);
+      n.conhecem ??= {}; n.aviso ??= {};
+      const agora = Date.now();
+      for (const j of ids) { n.conhecem[j] = true; n.aviso[j] = agora; }
+      gravar(b);
+    },
+    async atualizarNpcMesa(m, id, dados) {
+      const b = lerBanco(), n = mesa(b, m).npcs?.[id];
+      if (n) { Object.assign(n, dados); gravar(b); }
+    },
+    async mudarEstadoNpc(m, id, est) {
+      const b = lerBanco(), n = mesa(b, m).npcs?.[id];
+      if (n) { n.estado = est; gravar(b); }
+    },
+    async esquecerNpc(m, id, jog) {
+      const b = lerBanco(), n = mesa(b, m).npcs?.[id];
+      if (n) { delete n.conhecem?.[jog]; delete n.aviso?.[jog]; gravar(b); }
+    },
+    // --- Conexão jogador × NPC: fica no ACERVO (só o mestre tem o código) ---
+    ouvirConexoes: (ac, m, cb) => ouvir(b => b.acervos?.[ac]?.conexoes?.[m] ?? {}, cb),
+    async definirConexao(ac, m, npcId, jog, valor) {
+      const b = lerBanco();
+      b.acervos ??= {};
+      const a = (b.acervos[ac] ??= {});
+      a.conexoes ??= {};
+      const c = (a.conexoes[m] ??= {});
+      (c[npcId] ??= {})[jog] = valor;
+      gravar(b);
+    },
+
     // --- Gavetas do acervo: armas, equipamentos, documentos ---
     ouvirAcervo: (ac, gaveta, cb) =>
       ouvir(b => Object.entries(b.acervos?.[ac]?.[gaveta] ?? {}).map(([id, d]) => ({ id, ...d })), cb),
@@ -705,6 +760,26 @@ async function criarBancoFirebase() {
       return lote.commit();
     },
 
+    // --- NPCs da mesa: mesas/{mesa}/npcs/{npcId} (cópia SEM as notas secretas) ---
+    ouvirNpcsMesa: (m, cb) =>
+      fs.onSnapshot(col(m, "npcs"), snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))), erro),
+    // "merge" junta os mapas: quem já conhecia continua conhecendo
+    apresentarNpc(m, id, dados, ids, novo) {
+      const agora = Date.now(), conhecem = {}, aviso = {};
+      for (const j of ids) { conhecem[j] = true; aviso[j] = agora; }
+      return fs.setDoc(ref(m, "npcs", id), { ...dados, ...(novo ? { estado: "vivo" } : {}), conhecem, aviso }, { merge: true });
+    },
+    atualizarNpcMesa: (m, id, dados) => fs.updateDoc(ref(m, "npcs", id), dados),
+    mudarEstadoNpc: (m, id, est) => fs.updateDoc(ref(m, "npcs", id), { estado: est }),
+    // FieldPath("conhecem", jog) = o campo "jog" dentro do mapa "conhecem"
+    esquecerNpc: (m, id, jog) => fs.updateDoc(ref(m, "npcs", id),
+      new fs.FieldPath("conhecem", jog), fs.deleteField(), new fs.FieldPath("aviso", jog), fs.deleteField()),
+    // --- Conexão jogador × NPC: acervos/{codigo}/conexoes/{mesa} (só o mestre tem o código) ---
+    ouvirConexoes: (ac, m, cb) =>
+      fs.onSnapshot(fs.doc(db, "acervos", ac, "conexoes", m), s => cb(s.exists() ? s.data() : {}), erro),
+    definirConexao: (ac, m, npcId, jog, valor) =>
+      fs.setDoc(fs.doc(db, "acervos", ac, "conexoes", m), { [npcId]: { [jog]: valor } }, { merge: true }),
+
     // --- Gavetas do acervo: acervos/{codigo}/{armas|equipamentos|documentos}/{id} ---
     ouvirAcervo: (ac, gaveta, cb) =>
       fs.onSnapshot(fs.collection(db, "acervos", ac, gaveta),
@@ -795,7 +870,11 @@ const estado = {
   documentos: [],              // (jogador) meus documentos
   extrato: [],                 // (jogador) minhas últimas movimentações de créditos
   extratoSelecionado: [],      // (mestre) extrato do jogador escolhido
-  pararExtratoSelecionado: null
+  pararExtratoSelecionado: null,
+  npcs: [],                    // (mestre) NPCs do acervo
+  npcsMesa: [],                // NPCs já apresentados nesta mesa
+  conexoes: {},                // (mestre) { npcId: { jogadorId: número } }
+  npcsConhecidos: []           // (jogador) NPCs que eu conheço
 };
 
 let banco, modoDemo = false;
@@ -926,6 +1005,9 @@ function sair() {
   estado.pararDocsSelecionado = null;
   estado.pararExtratoSelecionado?.();
   estado.pararExtratoSelecionado = null;
+  estado.npcsMesa = [];
+  estado.conexoes = {};
+  estado.npcsConhecidos = [];
   fecharModal();
   mostrarTela("tela-entrada");
   renderRecentes();
@@ -953,6 +1035,15 @@ function iniciarMestre() {
   estado.pararDeOuvir.push(banco.ouvirCombate(estado.mesaId, c => {
     estado.combate = c;
     renderCombateMestre();
+  }));
+
+  // NPCs já apresentados nesta mesa (quem conhece, estado)
+  estado.pararDeOuvir.push(banco.ouvirNpcsMesa(estado.mesaId, l => {
+    estado.npcsMesa = l;
+    sincronizarNpcs();
+    renderAcervo();
+    renderResumo();
+    atualizarNpcAberto();
   }));
 }
 
@@ -1002,6 +1093,7 @@ function renderResumo() {
       <span>💳 ${textoCreditos(jogador.creditos)}</span>
       <span style="display:flex; gap:6px"><button data-creditos title="Dar ou cobrar créditos">±</button><button data-extrato>Extrato</button></span>
     </div>
+    ${htmlConexoes(jogador.id)}
     ${inv.length ? inv.map(e => `
       <div class="mini">
         <span>${e.qtd}× ${esc(e.nome)} <span style="color:var(--mutado)">(${kg(e.peso * e.qtd)})</span></span>
@@ -1489,6 +1581,7 @@ function gerarCodigoAcervo() {
 const limpar = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));   // o Firestore não aceita "undefined"
 const lerNumero = v => parseFloat(String(v ?? "").trim().replace(",", "."));
 const TAMANHOS = { pequena: "Pequena", media: "Média", grande: "Grande" };
+const ESTADOS_NPC = { vivo: "Vivo", desaparecido: "❓ Desaparecido", morto: "† Morto" };
 const DADOS = [4, 6, 8, 10, 12, 20];
 // { qtd: 2, dado: 6, bonus: 1 } → "2d6+1"
 const textoDano = d => !d ? "" : d.qtd + "d" + d.dado + (d.bonus > 0 ? "+" + d.bonus : d.bonus < 0 ? String(d.bonus) : "");
@@ -1500,14 +1593,23 @@ function usarAcervo(codigo) {
   estado.pararMonstros?.();
   estado.pararMonstros = null;
   estado.monstros = []; estado.armas = []; estado.equipamentos = []; estado.documentosAcervo = [];
+  estado.npcs = []; estado.conexoes = {};
   if (estado.acervo) {
     const porNome = lista => lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     const paradas = [
       banco.ouvirMonstros(estado.acervo, l => { estado.monstros = porNome(l); renderAcervo(); }),
       banco.ouvirAcervo(estado.acervo, "armas", l => { estado.armas = porNome(l); renderAcervo(); }),
       banco.ouvirAcervo(estado.acervo, "equipamentos", l => { estado.equipamentos = porNome(l); renderAcervo(); }),
-      banco.ouvirAcervo(estado.acervo, "documentos", l => { estado.documentosAcervo = porNome(l); renderAcervo(); })
+      banco.ouvirAcervo(estado.acervo, "documentos", l => { estado.documentosAcervo = porNome(l); renderAcervo(); }),
+      banco.ouvirAcervo(estado.acervo, "npcs", l => { estado.npcs = porNome(l); sincronizarNpcs(); renderAcervo(); atualizarNpcAberto(); })
     ];
+    // Conexões desta mesa (só faz sentido na tela do mestre, dentro de uma mesa)
+    if (estado.papel === "mestre" && estado.mesaId)
+      paradas.push(banco.ouvirConexoes(estado.acervo, estado.mesaId, c => {
+        estado.conexoes = c || {};
+        renderResumo();
+        atualizarNpcAberto();
+      }));
     estado.pararMonstros = () => paradas.forEach(parar => parar());
   }
   renderAcervo();
@@ -1525,7 +1627,8 @@ const GAVETAS = [
   { id: "bestiario",    rotulo: "🧟 Bestiário",    titulo: "Bestiário",           novo: "+ Novo monstro",     lista: () => estado.monstros },
   { id: "armas",        rotulo: "🗡️ Arsenal",      titulo: "Arsenal",             novo: "+ Nova arma",        lista: () => estado.armas },
   { id: "equipamentos", rotulo: "🎒 Equipamentos", titulo: "Equipamentos",        novo: "+ Novo equipamento", lista: () => estado.equipamentos },
-  { id: "documentos",   rotulo: "📄 Arquivos",     titulo: "Armário de arquivos", novo: "+ Novo documento",   lista: () => estado.documentosAcervo }
+  { id: "documentos",   rotulo: "📄 Arquivos",     titulo: "Armário de arquivos", novo: "+ Novo documento",   lista: () => estado.documentosAcervo },
+  { id: "npcs",         rotulo: "🧑 NPCs",         titulo: "NPCs",                novo: "+ Novo NPC",         lista: () => estado.npcs }
 ];
 
 // Linha de resumo que aparece embaixo do nome (só o mestre vê o preço)
@@ -1537,10 +1640,16 @@ function resumoItem(gaveta, it) {
     return [TAMANHOS[it.tamanho], it.tipo === "fogo" ? "De fogo" : "Branca", textoDano(it.dano), kg(it.peso), mun && "usa " + mun, preco].filter(Boolean).join(" · ");
   }
   if (gaveta === "equipamentos") return [kg(it.peso), it.craft && "material de craft", preco].filter(Boolean).join(" · ");
+  if (gaveta === "npcs") {
+    const m = estado.npcsMesa.find(n => n.id === it.id);
+    const quem = m ? estado.jogadores.filter(j => m.conhecem?.[j.id]).map(j => j.nome) : [];
+    return [it.funcao, m && m.estado !== "vivo" && ESTADOS_NPC[m.estado],
+      quem.length ? "conhecem: " + quem.join(", ") : "ninguém conhece nesta mesa"].filter(Boolean).join(" · ");
+  }
   return it.pasta || "Sem pasta";
 }
 
-const emojiDe = (gaveta, it) => gaveta === "bestiario" ? "🧟" : gaveta === "armas" ? (it.tipo === "fogo" ? "🔫" : "🗡️") : gaveta === "documentos" ? "📄" : "🎒";
+const emojiDe = (gaveta, it) => gaveta === "npcs" ? "🧑" : gaveta === "bestiario" ? "🧟" : gaveta === "armas" ? (it.tipo === "fogo" ? "🔫" : "🗡️") : gaveta === "documentos" ? "📄" : "🎒";
 
 function htmlGaveta(gaveta) {
   const g = GAVETAS.find(x => x.id === gaveta);
@@ -1575,7 +1684,7 @@ function renderAcervo() {
     caixa.innerHTML = `
       <h2>Seu acervo</h2>
       <div class="card">
-        <p style="margin-top:0">Bestiário, arsenal, equipamentos e arquivos ficam no seu <b>acervo</b>, que vale para todas as suas mesas. O acervo é aberto com um código secreto.</p>
+        <p style="margin-top:0">Bestiário, arsenal, equipamentos, arquivos e NPCs ficam no seu <b>acervo</b>, que vale para todas as suas mesas. O acervo é aberto com um código secreto.</p>
         <button id="ac-gerar" class="primario">Criar acervo novo</button>
         <p class="divisor">ou, se você já tem um código</p>
         <label>Código do acervo <input id="ac-codigo" placeholder="acervo-xxxx-xxxx" autocomplete="off"></label>
@@ -1612,6 +1721,7 @@ function renderAcervo() {
     const it = lista.find(x => x.id === el.dataset.item);
     if (!it) return;
     if (sub === "bestiario") modalMonstro(it);
+    else if (sub === "npcs") modalVerNpc(it.id);
     else modalEnviarDoAcervo(sub, it);
   }));
   $("#ac-copiar").addEventListener("click", async () => {
@@ -1630,6 +1740,7 @@ function abrirFormulario(gaveta, item) {
   if (gaveta === "bestiario") return modalMonstro(item);
   if (gaveta === "armas") return modalArma(item);
   if (gaveta === "equipamentos") return modalEquipamento(item);
+  if (gaveta === "npcs") return modalNpc(item);
   return modalDocumento(item);
 }
 
@@ -1791,6 +1902,143 @@ function modalDocumento(doc) {
       if (!nome) return "Dê um nome ao documento.";
       return { nome, pasta: valorDe(caixa, "#dc-pasta").trim() };
     }
+  });
+}
+
+// =====================================================================
+// NPCs — o mestre cadastra no acervo e "apresenta" para os jogadores
+// ---------------------------------------------------------------------
+// A mesa recebe só uma cópia com nome, função e foto. As notas secretas
+// ficam no acervo. A conexão (−3 a +3) também fica no acervo, num
+// documento por mesa, porque só o mestre pode ver.
+// =====================================================================
+const LIMITE_CONEXAO = 3;
+const textoConexao = c => c > 0 ? "+" + c : String(c);
+const copiaNpc = n => ({ nome: n.nome, funcao: n.funcao ?? "", foto: n.foto ?? null });
+
+// Se o mestre editar o NPC no acervo, atualiza a cópia que está na mesa
+function sincronizarNpcs() {
+  if (estado.papel !== "mestre" || !estado.mesaId) return;
+  for (const n of estado.npcs) {
+    const m = estado.npcsMesa.find(x => x.id === n.id);
+    if (!m) continue;
+    const c = copiaNpc(n);
+    if (m.nome !== c.nome || (m.funcao ?? "") !== c.funcao || (m.foto ?? null) !== c.foto)
+      banco.atualizarNpcMesa(estado.mesaId, n.id, c);
+  }
+}
+
+// Linha "🤝 Marta +2 · Zé −1" no resumo do jogador (só o mestre vê)
+function htmlConexoes(jogId) {
+  const conhecidos = estado.npcsMesa.filter(n => n.conhecem?.[jogId]);
+  if (!conhecidos.length) return "";
+  return `<div class="mini"><span>🤝 ${conhecidos.map(n =>
+    esc(n.nome) + " <b>" + textoConexao(estado.conexoes[n.id]?.[jogId] ?? 0) + "</b>").join(" · ")}</span></div>`;
+}
+
+function modalNpc(npc) {
+  modalFicha({
+    titulo: npc ? "Editar NPC" : "Novo NPC",
+    gaveta: "npcs",
+    item: npc,
+    ladoFoto: 900,             // aparece grande na tela dos jogadores
+    rotuloFoto: "Foto (aparece grande para os jogadores)",
+    camposHtml: `
+      <label>Nome <input id="np-nome" maxlength="40" placeholder="ex.: Marta" value="${esc(npc?.nome ?? "")}"></label>
+      <label>Função / local <input id="np-funcao" maxlength="60" placeholder="ex.: Ferreira · Vila Cinza" value="${esc(npc?.funcao ?? "")}"></label>
+      <label>Notas secretas (só você vê) <textarea id="np-notas" maxlength="800" placeholder="Segredos, ligação com o culto...">${esc(npc?.notas ?? "")}</textarea></label>`,
+    lerCampos: caixa => {
+      const nome = valorDe(caixa, "#np-nome").trim();
+      if (!nome) return "Dê um nome ao NPC.";
+      return { nome, funcao: valorDe(caixa, "#np-funcao").trim(), notas: valorDe(caixa, "#np-notas").trim() };
+    }
+  });
+}
+
+// Jogadores marcados para a próxima apresentação (sobrevive às atualizações da janela)
+const marcadosNpc = new Set();
+
+// Se a janela de um NPC estiver aberta, redesenha com os dados novos
+function atualizarNpcAberto() {
+  const marca = $("#modal-caixa [data-npc-modal]");
+  if (marca && !$("#modal").classList.contains("oculto")) modalVerNpc(marca.dataset.npcModal, true);
+}
+
+function modalVerNpc(id, manterMarcados = false) {
+  const it = estado.npcs.find(n => n.id === id);
+  if (!it) return fecharModal();
+  if (!manterMarcados) marcadosNpc.clear();
+  const m = estado.npcsMesa.find(n => n.id === id);
+  const conexoes = estado.conexoes[id] ?? {};
+  const linhas = estado.jogadores.map(j => {
+    const conhece = !!m?.conhecem?.[j.id];
+    const c = conexoes[j.id] ?? 0;
+    return `
+      <div class="mini">
+        <label class="check" style="margin:0"><input type="checkbox" data-marcar="${esc(j.id)}" ${marcadosNpc.has(j.id) ? "checked" : ""}>
+          ${esc(j.nome)}${conhece ? "" : ` <span style="color:var(--mutado)">· não conhece</span>`}</label>
+        ${conhece ? `<span class="conexao">
+          <button data-conexao="${esc(j.id)}" data-delta="-1" ${c <= -LIMITE_CONEXAO ? "disabled" : ""}>−</button>
+          <b>${textoConexao(c)}</b>
+          <button data-conexao="${esc(j.id)}" data-delta="1" ${c >= LIMITE_CONEXAO ? "disabled" : ""}>+</button>
+          <button data-esquecer="${esc(j.id)}" title="Retirar (apresentado por engano)">✕</button>
+        </span>` : ""}
+      </div>`;
+  }).join("");
+  abrirModal(`
+    <div data-npc-modal="${esc(id)}" hidden></div>
+    <h3>${esc(it.nome)}</h3>
+    ${it.funcao ? `<div style="color:var(--mutado)">${esc(it.funcao)}</div>` : ""}
+    ${it.foto ? `<img class="foto-grande" src="${it.foto}" alt="">` : ""}
+    ${it.notas ? `<p style="white-space:pre-wrap">🔒 ${esc(it.notas)}</p>` : ""}
+    ${m ? `<label>Estado nesta mesa</label>
+      <div class="chips">${Object.entries(ESTADOS_NPC).map(([k, t]) =>
+        `<button class="chip ${(m.estado ?? "vivo") === k ? "ativo" : ""}" data-estado="${k}">${t}</button>`).join("")}</div>` : ""}
+    <div class="titulo-linha"><h3 style="margin:14px 0 6px; font-size:1.05rem">Jogadores</h3>
+      ${estado.jogadores.length ? `<button id="np-todos">Marcar todos</button>` : ""}</div>
+    ${estado.jogadores.length
+      ? linhas + `<p class="vazio" style="margin:6px 0 0">Os números são a conexão (de −${LIMITE_CONEXAO} a +${LIMITE_CONEXAO}). Só você vê.</p>`
+      : `<p class="vazio">Ainda não há jogadores nesta mesa.</p>`}
+    <div class="acoes">
+      ${estado.jogadores.length ? `<button id="np-apresentar" class="primario">Apresentar aos marcados</button>` : ""}
+      <button id="np-editar">Editar</button>
+      <button id="np-fechar">Fechar</button>
+    </div>`, caixa => {
+    caixa.querySelectorAll("[data-marcar]").forEach(chk => chk.addEventListener("change", () => {
+      if (chk.checked) marcadosNpc.add(chk.dataset.marcar); else marcadosNpc.delete(chk.dataset.marcar);
+    }));
+    $("#np-todos", caixa)?.addEventListener("click", () => {
+      estado.jogadores.forEach(j => marcadosNpc.add(j.id));
+      modalVerNpc(id, true);
+    });
+    caixa.querySelectorAll("[data-conexao]").forEach(b => b.addEventListener("click", () => {
+      const jog = b.dataset.conexao;
+      const novo = Math.max(-LIMITE_CONEXAO, Math.min(LIMITE_CONEXAO, (conexoes[jog] ?? 0) + Number(b.dataset.delta)));
+      banco.definirConexao(estado.acervo, estado.mesaId, id, jog, novo);
+    }));
+    caixa.querySelectorAll("[data-esquecer]").forEach(b => b.addEventListener("click", () => {
+      if (!b.dataset.confirmado) { b.dataset.confirmado = "1"; b.textContent = "Retirar?"; return; }
+      banco.esquecerNpc(estado.mesaId, id, b.dataset.esquecer);
+    }));
+    caixa.querySelectorAll("[data-estado]").forEach(b => b.addEventListener("click", () =>
+      banco.mudarEstadoNpc(estado.mesaId, id, b.dataset.estado)));
+    $("#np-apresentar", caixa)?.addEventListener("click", async e => {
+      const ids = [...marcadosNpc].filter(j => estado.jogadores.some(x => x.id === j));
+      if (!ids.length) return toast("Marque quem vai conhecer.");
+      e.target.disabled = true;
+      try {
+        await banco.apresentarNpc(estado.mesaId, id, copiaNpc(it), ids, !m);
+        toast("Apresentado para: " + ids.map(j => estado.jogadores.find(x => x.id === j)?.nome).join(", "));
+        marcadosNpc.clear();
+        modalVerNpc(id, true);
+      } catch (erro) {
+        console.error(erro);
+        e.target.disabled = false;
+        toast("Não deu para apresentar. Veja sua conexão.");
+      }
+    });
+    $("#np-editar", caixa).addEventListener("click", () => modalNpc(it));
+    $("#np-fechar", caixa).addEventListener("click", fecharModal);
   });
 }
 
@@ -2028,6 +2276,26 @@ async function iniciarJogador() {
     renderDocumentos();
   }));
 
+  // NPCs: só os que eu conheço. Quando o mestre apresenta, a foto aparece grande.
+  // "aviso" guarda o horário da última apresentação para cada jogador.
+  let avisosVistos = null, estadosVistos = null;
+  estado.pararDeOuvir.push(banco.ouvirNpcsMesa(estado.mesaId, lista => {
+    const eu = estado.jogadorId;
+    const meus = lista.filter(n => n.conhecem?.[eu]);
+    if (avisosVistos) {
+      const novo = meus.find(n => n.aviso?.[eu] && n.aviso[eu] !== avisosVistos.get(n.id));
+      if (novo) mostrarNpc(novo, true);
+      for (const n of meus) {
+        const antes = estadosVistos.get(n.id), agora = n.estado ?? "vivo";
+        if (antes && antes !== agora) toast(n.nome + ": " + ESTADOS_NPC[agora]);
+      }
+    }
+    avisosVistos = new Map(meus.map(n => [n.id, n.aviso?.[eu]]));
+    estadosVistos = new Map(meus.map(n => [n.id, n.estado ?? "vivo"]));
+    estado.npcsConhecidos = meus.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    renderNpcsJogador();
+  }));
+
   // Carteira: extrato (avisa quando chegam créditos de outra pessoa)
   let extratoAnterior = null;
   estado.pararDeOuvir.push(banco.ouvirExtrato(estado.mesaId, estado.jogadorId, ex => {
@@ -2185,6 +2453,42 @@ function renderMochila() {
   }));
 }
 
+// Pessoas conhecidas: miniaturas; tocar mostra a foto grande
+function renderNpcsJogador() {
+  const caixa = $("#j-npcs");
+  if (!caixa) return;
+  if (!estado.npcsConhecidos.length) {
+    caixa.innerHTML = `<p class="vazio">Ninguém ainda.</p>`;
+    return;
+  }
+  caixa.innerHTML = `<div class="grade">${estado.npcsConhecidos.map(n => `
+    <button class="item-card ${n.estado === "morto" ? "npc-morto" : ""}" data-npc="${esc(n.id)}">
+      ${htmlFoto(n.foto, "foto", "🧑")}
+      <div class="info"><div class="nome">${esc(n.nome)}</div>
+        <div class="peso">${esc([n.funcao, n.estado && n.estado !== "vivo" ? ESTADOS_NPC[n.estado] : ""].filter(Boolean).join(" · "))}</div></div>
+    </button>`).join("")}</div>`;
+  caixa.querySelectorAll("[data-npc]").forEach(b => b.addEventListener("click", () => {
+    const n = estado.npcsConhecidos.find(x => x.id === b.dataset.npc);
+    if (n) mostrarNpc(n, false);
+  }));
+}
+
+// Foto grande do NPC. Na apresentação, aparece sozinha na tela e vibra.
+function mostrarNpc(n, apresentacao) {
+  if (apresentacao) navigator.vibrate?.([100, 60, 100]);
+  const est = n.estado && n.estado !== "vivo" ? ESTADOS_NPC[n.estado] : "";
+  abrirModal(`
+    <div class="apresentacao ${n.estado === "morto" ? "npc-morto" : ""}">
+      ${apresentacao ? `<div class="rotulo">Você conheceu</div>` : ""}
+      ${n.foto ? `<img class="foto-grande" src="${n.foto}" alt="">` : `<div class="sem-foto">🧑</div>`}
+      <h3>${esc(n.nome)}</h3>
+      ${n.funcao ? `<div style="color:var(--mutado)">${esc(n.funcao)}</div>` : ""}
+      ${est ? `<div style="margin-top:6px"><b>${est}</b></div>` : ""}
+    </div>
+    <div class="acoes"><button id="ap-fechar" class="primario">Fechar</button></div>`,
+    cx => $("#ap-fechar", cx).addEventListener("click", fecharModal));
+}
+
 // Documentos do jogador: miniaturas; tocar abre a imagem grande
 function renderDocumentos() {
   const caixa = $("#j-documentos");
@@ -2306,6 +2610,43 @@ function modalVerDocumento(d) {
 }
 
 // =====================================================================
+// AVISO DE NOVA VERSÃO
+// ---------------------------------------------------------------------
+// O navegador guarda uma cópia da página (cache) e às vezes mostra a
+// versão velha. De tempos em tempos o app baixa a própria página SEM
+// cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
+// (Toda vez que o app for publicado, este número muda.)
+// =====================================================================
+const VERSAO_APP = "2026-12-11-2c";
+
+async function verificarVersao() {
+  if (!location.protocol.startsWith("http")) return;
+  try {
+    const texto = await fetch(location.pathname + "?nc=" + Date.now(), { cache: "no-store" }).then(r => r.text());
+    const nova = texto.match(/VERSAO_APP = "([\w.-]+)"/)?.[1];
+    if (nova && nova !== VERSAO_APP) mostrarFaixaVersao(nova);
+  } catch { /* sem internet: tenta de novo depois */ }
+}
+
+function mostrarFaixaVersao(nova) {
+  if ($("#faixa-versao")) return;
+  const faixa = document.createElement("button");
+  faixa.id = "faixa-versao";
+  faixa.className = "faixa-versao";
+  faixa.textContent = "🔄 Nova versão do app. Toque para atualizar";
+  faixa.addEventListener("click", () => {
+    // Lembra a mesa aberta para entrar de novo sozinho depois de recarregar
+    if (estado.mesaId)
+      try { sessionStorage.setItem("rpg-voltar", JSON.stringify({ mesaNome: estado.mesaNome, papel: estado.papel, nome: estado.jogadorNome })); } catch {}
+    location.replace(location.pathname + "?v=" + encodeURIComponent(nova));
+  });
+  document.body.appendChild(faixa);
+}
+
+setInterval(verificarVersao, 5 * 60 * 1000);   // a cada 5 minutos
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") verificarVersao(); });
+
+// =====================================================================
 // PARTE 9 — INÍCIO: escolhe o banco e prepara a tela de entrada
 // =====================================================================
 if (firebaseConfigurado) {
@@ -2323,6 +2664,14 @@ if (firebaseConfigurado) {
 }
 $("#aviso-demo").classList.toggle("oculto", !modoDemo);
 prepararEntrada();
+
+// Voltando de uma atualização: entra de novo na mesa que estava aberta
+try {
+  const voltar = JSON.parse(sessionStorage.getItem("rpg-voltar"));
+  sessionStorage.removeItem("rpg-voltar");
+  if (voltar?.mesaNome && voltar.papel) entrar(voltar);
+} catch {}
+verificarVersao();
 </script>
 </body>
 </html>
