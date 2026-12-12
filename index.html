@@ -211,6 +211,14 @@
   .conexao button { padding: 6px 12px; }
   .conexao b { min-width: 2.2ch; text-align: center; }
 
+  /* Crafting */
+  .linha-ing { display: grid; grid-template-columns: 1fr 64px 44px; gap: 6px; margin-bottom: 6px; }
+  .linha-ing select, .linha-ing input { margin: 0; }
+  .receita { margin-bottom: 10px; }
+  .receita .det { color: var(--mutado); font-size: .88rem; margin-top: 4px; }
+  .receita .botoes-craft { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .receita .botoes-craft button { padding-inline: 4px; }
+
   /* Faixa "nova versão" */
   .faixa-versao {
     position: fixed; top: 0; left: 0; right: 0; z-index: 30; border-radius: 0;
@@ -261,6 +269,7 @@
     </div>
     <div id="aba-mesa">
 
+    <div id="m-pedidos"></div>
     <div id="m-combate"></div>
 
     <h2>Jogadores</h2>
@@ -309,6 +318,7 @@
 
     <h2>Mochila</h2>
     <div id="j-inventario" class="lista"></div>
+    <div id="j-craft"></div>
 
     <h2>Documentos</h2>
     <div id="j-documentos"></div>
@@ -565,6 +575,56 @@ function criarBancoLocal() {
       gravar(b);
     },
 
+    // --- Crafting: receitas copiadas para a mesa e pedidos dos jogadores ---
+    ouvirReceitasMesa: (m, cb) =>
+      ouvir(b => Object.entries(mesa(b, m).receitas ?? {}).map(([id, d]) => ({ id, ...d })), cb),
+    async publicarReceita(m, id, dados) {
+      const b = lerBanco(), ms = mesa(b, m);
+      (ms.receitas ??= {})[id] = dados;
+      gravar(b);
+    },
+    async apagarReceitaMesa(m, id) {
+      const b = lerBanco();
+      delete mesa(b, m).receitas?.[id];
+      gravar(b);
+    },
+    ouvirPedidos: (m, jog, cb) =>
+      ouvir(b => Object.entries(mesa(b, m).pedidos ?? {}).map(([id, d]) => ({ id, ...d }))
+        .filter(p => !jog || p.jogadorId === jog), cb),
+    async criarPedido(m, dados) {
+      const b = lerBanco(), ms = mesa(b, m);
+      (ms.pedidos ??= {})[novoId()] = dados;
+      gravar(b);
+    },
+    async apagarPedido(m, id) {
+      const b = lerBanco();
+      delete mesa(b, m).pedidos?.[id];
+      gravar(b);
+    },
+    async lerInventario(m, id) {
+      return Object.entries(mesa(lerBanco(), m).jogadores[id]?.inventario ?? {}).map(([itemId, d]) => ({ itemId, ...d }));
+    },
+    async resolverPedido(m, pedidoId, status, jog, consumir, entregar) {
+      const b = lerBanco(), ms = mesa(b, m), p = ms.pedidos?.[pedidoId], j = ms.jogadores[jog];
+      if (!p) return;
+      if (j) {
+        j.inventario ??= {};
+        for (const c of consumir) {
+          const e = j.inventario[c.itemId];
+          if (e) { e.qtd -= c.qtd; if (e.qtd <= 0) delete j.inventario[c.itemId]; }
+        }
+        if (entregar) {
+          const { id: itemId, ...dados } = entregar.item;
+          const e = (j.inventario[itemId] ??= { qtd: 0 });
+          Object.assign(e, dados);
+          e.qtd += entregar.qtd;
+        }
+      }
+      p.status = status;
+      p.resolvidoEm = Date.now();
+      gravar(b);
+    },
+
     // --- NPCs apresentados nesta mesa (cópia SEM as notas secretas) ---
     ouvirNpcsMesa: (m, cb) =>
       ouvir(b => Object.entries(mesa(b, m).npcs ?? {}).map(([id, d]) => ({ id, ...d })), cb),
@@ -760,6 +820,39 @@ async function criarBancoFirebase() {
       return lote.commit();
     },
 
+    // --- Crafting: mesas/{mesa}/receitas/{id} (cópia do acervo) e mesas/{mesa}/pedidos/{id} ---
+    ouvirReceitasMesa: (m, cb) =>
+      fs.onSnapshot(col(m, "receitas"), snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))), erro),
+    publicarReceita: (m, id, dados) => fs.setDoc(ref(m, "receitas", id), dados),
+    apagarReceitaMesa: (m, id) => fs.deleteDoc(ref(m, "receitas", id)),
+    // where("jogadorId", "==", ...) = só os pedidos deste jogador
+    ouvirPedidos: (m, jog, cb) =>
+      fs.onSnapshot(jog ? fs.query(col(m, "pedidos"), fs.where("jogadorId", "==", jog)) : col(m, "pedidos"),
+        snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))), erro),
+    criarPedido: (m, dados) => fs.addDoc(col(m, "pedidos"), dados),
+    apagarPedido: (m, id) => fs.deleteDoc(ref(m, "pedidos", id)),
+    // Leitura única (getDocs): o mestre confere a mochila na hora de decidir
+    async lerInventario(m, id) {
+      const s = await fs.getDocs(col(m, "jogadores", id, "inventario"));
+      return s.docs.map(d => ({ itemId: d.id, ...d.data() }));
+    },
+    // Gravação em lote: tira os ingredientes, entrega o resultado e fecha o pedido
+    // de uma vez só. Se a internet cair no meio, nada acontece pela metade.
+    resolverPedido(m, pedidoId, status, jog, consumir, entregar) {
+      const lote = fs.writeBatch(db);
+      for (const c of consumir) {
+        const r = ref(m, "jogadores", jog, "inventario", c.itemId);
+        if (c.qtdAtual - c.qtd <= 0) lote.delete(r);
+        else lote.update(r, { qtd: fs.increment(-c.qtd) });
+      }
+      if (entregar) {
+        const { id: itemId, ...dados } = entregar.item;
+        lote.set(ref(m, "jogadores", jog, "inventario", itemId), { ...dados, qtd: fs.increment(entregar.qtd) }, { merge: true });
+      }
+      lote.update(ref(m, "pedidos", pedidoId), { status, resolvidoEm: Date.now() });
+      return lote.commit();
+    },
+
     // --- NPCs da mesa: mesas/{mesa}/npcs/{npcId} (cópia SEM as notas secretas) ---
     ouvirNpcsMesa: (m, cb) =>
       fs.onSnapshot(col(m, "npcs"), snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))), erro),
@@ -874,7 +967,11 @@ const estado = {
   npcs: [],                    // (mestre) NPCs do acervo
   npcsMesa: [],                // NPCs já apresentados nesta mesa
   conexoes: {},                // (mestre) { npcId: { jogadorId: número } }
-  npcsConhecidos: []           // (jogador) NPCs que eu conheço
+  npcsConhecidos: [],          // (jogador) NPCs que eu conheço
+  receitasAcervo: null,        // (mestre) receitas do acervo (null = ainda carregando)
+  receitasMesa: null,          // receitas copiadas para esta mesa
+  pedidos: [],                 // (mestre) pedidos de crafting da mesa
+  meusPedidos: []              // (jogador) meus pedidos esperando o mestre
 };
 
 let banco, modoDemo = false;
@@ -1008,6 +1105,9 @@ function sair() {
   estado.npcsMesa = [];
   estado.conexoes = {};
   estado.npcsConhecidos = [];
+  estado.receitasMesa = null;
+  estado.pedidos = [];
+  estado.meusPedidos = [];
   fecharModal();
   mostrarTela("tela-entrada");
   renderRecentes();
@@ -1035,6 +1135,22 @@ function iniciarMestre() {
   estado.pararDeOuvir.push(banco.ouvirCombate(estado.mesaId, c => {
     estado.combate = c;
     renderCombateMestre();
+  }));
+
+  // Crafting: cópia das receitas nesta mesa e pedidos dos jogadores
+  estado.pararDeOuvir.push(banco.ouvirReceitasMesa(estado.mesaId, l => {
+    estado.receitasMesa = l;
+    sincronizarReceitas();
+  }));
+  let pedidosVistos = null;
+  estado.pararDeOuvir.push(banco.ouvirPedidos(estado.mesaId, null, l => {
+    const pendentes = l.filter(p => p.status === "pendente");
+    if (pedidosVistos)
+      for (const p of pendentes)
+        if (!pedidosVistos.has(p.id)) { toast("🔨 " + p.jogadorNome + " pediu: " + p.resultado.nome); navigator.vibrate?.(200); }
+    pedidosVistos = new Set(pendentes.map(p => p.id));
+    estado.pedidos = pendentes.sort((a, b) => (a.quando ?? 0) - (b.quando ?? 0));
+    renderPedidosMestre();
   }));
 
   // NPCs já apresentados nesta mesa (quem conhece, estado)
@@ -1593,7 +1709,7 @@ function usarAcervo(codigo) {
   estado.pararMonstros?.();
   estado.pararMonstros = null;
   estado.monstros = []; estado.armas = []; estado.equipamentos = []; estado.documentosAcervo = [];
-  estado.npcs = []; estado.conexoes = {};
+  estado.npcs = []; estado.conexoes = {}; estado.receitasAcervo = null;
   if (estado.acervo) {
     const porNome = lista => lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     const paradas = [
@@ -1601,7 +1717,8 @@ function usarAcervo(codigo) {
       banco.ouvirAcervo(estado.acervo, "armas", l => { estado.armas = porNome(l); renderAcervo(); }),
       banco.ouvirAcervo(estado.acervo, "equipamentos", l => { estado.equipamentos = porNome(l); renderAcervo(); }),
       banco.ouvirAcervo(estado.acervo, "documentos", l => { estado.documentosAcervo = porNome(l); renderAcervo(); }),
-      banco.ouvirAcervo(estado.acervo, "npcs", l => { estado.npcs = porNome(l); sincronizarNpcs(); renderAcervo(); atualizarNpcAberto(); })
+      banco.ouvirAcervo(estado.acervo, "npcs", l => { estado.npcs = porNome(l); sincronizarNpcs(); renderAcervo(); atualizarNpcAberto(); }),
+      banco.ouvirAcervo(estado.acervo, "receitas", l => { estado.receitasAcervo = porNome(l); sincronizarReceitas(); renderAcervo(); })
     ];
     // Conexões desta mesa (só faz sentido na tela do mestre, dentro de uma mesa)
     if (estado.papel === "mestre" && estado.mesaId)
@@ -1628,7 +1745,8 @@ const GAVETAS = [
   { id: "armas",        rotulo: "🗡️ Arsenal",      titulo: "Arsenal",             novo: "+ Nova arma",        lista: () => estado.armas },
   { id: "equipamentos", rotulo: "🎒 Equipamentos", titulo: "Equipamentos",        novo: "+ Novo equipamento", lista: () => estado.equipamentos },
   { id: "documentos",   rotulo: "📄 Arquivos",     titulo: "Armário de arquivos", novo: "+ Novo documento",   lista: () => estado.documentosAcervo },
-  { id: "npcs",         rotulo: "🧑 NPCs",         titulo: "NPCs",                novo: "+ Novo NPC",         lista: () => estado.npcs }
+  { id: "npcs",         rotulo: "🧑 NPCs",         titulo: "NPCs",                novo: "+ Novo NPC",         lista: () => estado.npcs },
+  { id: "receitas",     rotulo: "🔨 Receitas",     titulo: "Receitas de crafting", novo: "+ Nova receita",    lista: () => estado.receitasAcervo ?? [] }
 ];
 
 // Linha de resumo que aparece embaixo do nome (só o mestre vê o preço)
@@ -1640,6 +1758,7 @@ function resumoItem(gaveta, it) {
     return [TAMANHOS[it.tamanho], it.tipo === "fogo" ? "De fogo" : "Branca", textoDano(it.dano), kg(it.peso), mun && "usa " + mun, preco].filter(Boolean).join(" · ");
   }
   if (gaveta === "equipamentos") return [kg(it.peso), it.craft && "material de craft", preco].filter(Boolean).join(" · ");
+  if (gaveta === "receitas") return textoReceita(it);
   if (gaveta === "npcs") {
     const m = estado.npcsMesa.find(n => n.id === it.id);
     const quem = m ? estado.jogadores.filter(j => m.conhecem?.[j.id]).map(j => j.nome) : [];
@@ -1649,7 +1768,7 @@ function resumoItem(gaveta, it) {
   return it.pasta || "Sem pasta";
 }
 
-const emojiDe = (gaveta, it) => gaveta === "npcs" ? "🧑" : gaveta === "bestiario" ? "🧟" : gaveta === "armas" ? (it.tipo === "fogo" ? "🔫" : "🗡️") : gaveta === "documentos" ? "📄" : "🎒";
+const emojiDe = (gaveta, it) => gaveta === "receitas" ? "🔨" : gaveta === "npcs" ? "🧑" : gaveta === "bestiario" ? "🧟" : gaveta === "armas" ? (it.tipo === "fogo" ? "🔫" : "🗡️") : gaveta === "documentos" ? "📄" : "🎒";
 
 function htmlGaveta(gaveta) {
   const g = GAVETAS.find(x => x.id === gaveta);
@@ -1684,7 +1803,7 @@ function renderAcervo() {
     caixa.innerHTML = `
       <h2>Seu acervo</h2>
       <div class="card">
-        <p style="margin-top:0">Bestiário, arsenal, equipamentos, arquivos e NPCs ficam no seu <b>acervo</b>, que vale para todas as suas mesas. O acervo é aberto com um código secreto.</p>
+        <p style="margin-top:0">Bestiário, arsenal, equipamentos, arquivos, NPCs e receitas ficam no seu <b>acervo</b>, que vale para todas as suas mesas. O acervo é aberto com um código secreto.</p>
         <button id="ac-gerar" class="primario">Criar acervo novo</button>
         <p class="divisor">ou, se você já tem um código</p>
         <label>Código do acervo <input id="ac-codigo" placeholder="acervo-xxxx-xxxx" autocomplete="off"></label>
@@ -1722,6 +1841,7 @@ function renderAcervo() {
     if (!it) return;
     if (sub === "bestiario") modalMonstro(it);
     else if (sub === "npcs") modalVerNpc(it.id);
+    else if (sub === "receitas") modalReceita(it);
     else modalEnviarDoAcervo(sub, it);
   }));
   $("#ac-copiar").addEventListener("click", async () => {
@@ -1741,18 +1861,19 @@ function abrirFormulario(gaveta, item) {
   if (gaveta === "armas") return modalArma(item);
   if (gaveta === "equipamentos") return modalEquipamento(item);
   if (gaveta === "npcs") return modalNpc(item);
+  if (gaveta === "receitas") return modalReceita(item);
   return modalDocumento(item);
 }
 
 // Formulário genérico do acervo: título, campos, imagem e botões.
 // lerCampos(caixa) devolve os dados ou um texto de erro.
-function modalFicha({ titulo, gaveta, item, camposHtml, lerCampos, aoAbrir, ladoFoto = 480, rotuloFoto = "Foto (opcional)", fotoObrigatoria = false }) {
+function modalFicha({ titulo, gaveta, item, camposHtml, lerCampos, aoAbrir, ladoFoto = 480, rotuloFoto = "Foto (opcional)", fotoObrigatoria = false, semFoto = false }) {
   if (!estado.acervo) return toast("Abra seu acervo na aba 📚 Acervo primeiro.");
   abrirModal(`
     <h3>${titulo}</h3>
     ${camposHtml}
-    <label>${rotuloFoto} <input id="fx-foto" type="file" accept="image/*"></label>
-    <div id="fx-previa">${item?.foto ? htmlFoto(item.foto, "foto previa") : ""}</div>
+    ${semFoto ? "" : `<label>${rotuloFoto} <input id="fx-foto" type="file" accept="image/*"></label>
+    <div id="fx-previa">${item?.foto ? htmlFoto(item.foto, "foto previa") : ""}</div>`}
     <div class="acoes">
       <button id="fx-salvar" class="primario">Salvar no acervo</button>
       ${item ? `<button id="fx-apagar" class="perigo">Apagar do acervo</button>` : ""}
@@ -1760,7 +1881,7 @@ function modalFicha({ titulo, gaveta, item, camposHtml, lerCampos, aoAbrir, lado
     </div>`, caixa => {
     let foto = item?.foto ?? null;
     aoAbrir?.(caixa);
-    $("#fx-foto", caixa).addEventListener("change", async e => {
+    $("#fx-foto", caixa)?.addEventListener("change", async e => {
       const arquivo = e.target.files[0];
       if (!arquivo) return;
       try {
@@ -2042,6 +2163,190 @@ function modalVerNpc(id, manterMarcados = false) {
   });
 }
 
+// =====================================================================
+// CRAFTING — receitas no acervo, pedidos na mesa
+// ---------------------------------------------------------------------
+// 1. O mestre cria a receita no acervo (ingredientes → resultado).
+// 2. O app do mestre copia as receitas para a mesa (os jogadores não
+//    têm o código do acervo, então não conseguem ler lá).
+// 3. O jogador vê só as receitas que a mochila dele já permite e pede.
+// 4. O mestre decide: ✅ Aprovar (troca ingredientes pelo item),
+//    💥 Falhou (ingredientes perdidos) ou ↩ Cancelar (nada muda).
+// =====================================================================
+const textoIngredientes = r => (r.ingredientes ?? []).map(i => i.qtd + "× " + i.nome).join(" + ");
+const textoReceita = r => textoIngredientes(r) + " → " + r.resultado.qtd + "× " + r.resultado.nome;
+const copiaReceita = r => ({
+  nome: r.nome, notas: r.notas ?? "",
+  resultado: { gaveta: r.resultado.gaveta, itemId: r.resultado.itemId, nome: r.resultado.nome, qtd: r.resultado.qtd },
+  ingredientes: r.ingredientes.map(i => ({ itemId: i.itemId, nome: i.nome, qtd: i.qtd }))
+});
+// "Impressão digital" da receita, para saber se a cópia da mesa está igual à do acervo
+const canonReceita = r => JSON.stringify([r.nome, r.notas ?? "", r.resultado?.gaveta, r.resultado?.itemId, r.resultado?.nome,
+  r.resultado?.qtd, (r.ingredientes ?? []).map(i => [i.itemId, i.nome, i.qtd])]);
+
+// Deixa as receitas da mesa iguais às do acervo (cria, atualiza e apaga)
+function sincronizarReceitas() {
+  if (estado.papel !== "mestre" || !estado.mesaId || !estado.acervo) return;
+  if (estado.receitasAcervo === null || estado.receitasMesa === null) return;   // ainda carregando
+  for (const r of estado.receitasAcervo) {
+    const m = estado.receitasMesa.find(x => x.id === r.id);
+    const c = copiaReceita(r);
+    if (!m || canonReceita(m) !== canonReceita(c)) banco.publicarReceita(estado.mesaId, r.id, c);
+  }
+  for (const m of estado.receitasMesa)
+    if (!estado.receitasAcervo.some(r => r.id === m.id)) banco.apagarReceitaMesa(estado.mesaId, m.id);
+}
+
+function modalReceita(rc) {
+  if (!estado.equipamentos.length && !estado.armas.length)
+    return toast("Cadastre primeiro os itens no Arsenal ou em Equipamentos.");
+  const acharItem = id => {
+    const e = estado.equipamentos.find(x => x.id === id);
+    if (e) return { gaveta: "equipamentos", item: e };
+    const a = estado.armas.find(x => x.id === id);
+    return a ? { gaveta: "armas", item: a } : null;
+  };
+  const opcoes = (atual, vazio) => `
+    ${vazio ? `<option value="">— escolha —</option>` : ""}
+    <optgroup label="Equipamentos">${estado.equipamentos.map(e =>
+      `<option value="${esc(e.id)}" ${e.id === atual ? "selected" : ""}>${esc(e.nome)}${e.craft ? " 🔩" : ""}</option>`).join("")}</optgroup>
+    <optgroup label="Arsenal">${estado.armas.map(a =>
+      `<option value="${esc(a.id)}" ${a.id === atual ? "selected" : ""}>${esc(a.nome)}</option>`).join("")}</optgroup>`;
+  let ingredientes = rc?.ingredientes?.map(i => ({ itemId: i.itemId, qtd: i.qtd })) ?? [{ itemId: "", qtd: 1 }];
+
+  // Lê o que está digitado nas linhas antes de redesenhar
+  const lerLinhas = caixa => {
+    ingredientes = [...caixa.querySelectorAll(".linha-ing")].map(l => ({
+      itemId: $("select", l).value, qtd: parseInt($("input", l).value, 10) || 0 }));
+  };
+  const desenharLinhas = caixa => {
+    $("#rc-ingredientes", caixa).innerHTML = ingredientes.map((i, n) => `
+      <div class="linha-ing">
+        <select>${opcoes(i.itemId, true)}</select>
+        <input type="text" inputmode="numeric" value="${i.qtd || ""}" placeholder="qtd">
+        <button type="button" data-tirar-ing="${n}" title="Tirar">✕</button>
+      </div>`).join("");
+    caixa.querySelectorAll("[data-tirar-ing]").forEach(b => b.addEventListener("click", () => {
+      lerLinhas(caixa);
+      ingredientes.splice(Number(b.dataset.tirarIng), 1);
+      desenharLinhas(caixa);
+    }));
+  };
+
+  modalFicha({
+    titulo: rc ? "Editar receita" : "Nova receita",
+    gaveta: "receitas",
+    item: rc,
+    semFoto: true,
+    camposHtml: `
+      <div class="grade-2">
+        <label style="margin:0">Resultado <select id="rc-resultado">${opcoes(rc?.resultado?.itemId, false)}</select></label>
+        <label style="margin:0">Quantos saem <input id="rc-qtd" type="text" inputmode="numeric" value="${esc(rc?.resultado?.qtd ?? 1)}"></label>
+      </div>
+      <label>Ingredientes <span style="color:var(--mutado)">(🔩 = material de craft)</span></label>
+      <div id="rc-ingredientes"></div>
+      <button type="button" id="rc-mais">+ Ingrediente</button>
+      <label>Nome da receita (opcional) <input id="rc-nome" maxlength="40" placeholder="se vazio, usa o nome do resultado" value="${esc(rc?.nomeProprio ?? "")}"></label>
+      <label>Observação para os jogadores (opcional) <textarea id="rc-notas" maxlength="300" placeholder="ex.: precisa de bancada; teste de Ofício">${esc(rc?.notas ?? "")}</textarea></label>`,
+    aoAbrir: caixa => {
+      desenharLinhas(caixa);
+      $("#rc-mais", caixa).addEventListener("click", () => {
+        lerLinhas(caixa);
+        ingredientes.push({ itemId: "", qtd: 1 });
+        desenharLinhas(caixa);
+      });
+    },
+    lerCampos: caixa => {
+      lerLinhas(caixa);
+      const res = acharItem(valorDe(caixa, "#rc-resultado"));
+      if (!res) return "Escolha o resultado.";
+      const qtd = parseInt(valorDe(caixa, "#rc-qtd"), 10);
+      if (!(qtd >= 1)) return "Quantidade do resultado inválida.";
+      // Junta ingredientes repetidos (2 linhas de Cabo viram uma só)
+      const juntos = new Map();
+      for (const i of ingredientes) {
+        if (!i.itemId) continue;
+        if (!(i.qtd >= 1)) return "Quantidade de ingrediente inválida.";
+        juntos.set(i.itemId, (juntos.get(i.itemId) ?? 0) + i.qtd);
+      }
+      if (!juntos.size) return "Escolha pelo menos um ingrediente.";
+      const nomeProprio = valorDe(caixa, "#rc-nome").trim();
+      return {
+        nome: nomeProprio || res.item.nome,
+        nomeProprio,
+        notas: valorDe(caixa, "#rc-notas").trim(),
+        resultado: { gaveta: res.gaveta, itemId: res.item.id, nome: res.item.nome, qtd },
+        // O nome vai junto, para os jogadores conseguirem ler sem o acervo
+        ingredientes: [...juntos].map(([itemId, q]) => ({ itemId, nome: acharItem(itemId)?.item.nome ?? "?", qtd: q }))
+      };
+    }
+  });
+}
+
+// Cartões dos pedidos esperando decisão (topo da aba Mesa)
+function renderPedidosMestre() {
+  const caixa = $("#m-pedidos");
+  if (!caixa) return;
+  if (!estado.pedidos.length) { caixa.innerHTML = ""; return; }
+  caixa.innerHTML = `<h2>🔨 Pedidos de crafting</h2>${estado.pedidos.map(p => `
+    <div class="card receita">
+      <div><b>${esc(p.jogadorNome)}</b> quer fazer <b>${p.resultado.qtd}× ${esc(p.resultado.nome)}</b></div>
+      <div class="det">Usa: ${esc(textoIngredientes(p))}</div>
+      ${p.notas ? `<div class="det">📝 ${esc(p.notas)}</div>` : ""}
+      <div class="botoes-craft">
+        <button class="primario" data-resolver="aprovado" data-pedido="${esc(p.id)}">✅ Aprovar</button>
+        <button class="perigo" data-resolver="falhou" data-pedido="${esc(p.id)}">💥 Falhou</button>
+        <button data-resolver="cancelado" data-pedido="${esc(p.id)}">↩ Cancelar</button>
+      </div>
+    </div>`).join("")}`;
+  caixa.querySelectorAll("[data-resolver]").forEach(b => b.addEventListener("click", async () => {
+    const p = estado.pedidos.find(x => x.id === b.dataset.pedido);
+    if (!p) return;
+    // "Falhou" apaga os materiais do jogador: pede um segundo toque
+    if (b.dataset.resolver === "falhou" && !b.dataset.confirmado) {
+      b.dataset.confirmado = "1";
+      b.textContent = "Perder tudo?";
+      return;
+    }
+    caixa.querySelectorAll(`[data-pedido="${CSS.escape(p.id)}"]`).forEach(x => x.disabled = true);
+    const ok = await resolverPedido(p, b.dataset.resolver);
+    if (!ok) caixa.querySelectorAll(`[data-pedido="${CSS.escape(p.id)}"]`).forEach(x => x.disabled = false);
+  }));
+}
+
+async function resolverPedido(p, status) {
+  try {
+    if (status === "cancelado") {
+      await banco.resolverPedido(estado.mesaId, p.id, status, p.jogadorId, [], null);
+      toast("Pedido cancelado");
+      return true;
+    }
+    // Confere a mochila AGORA: o jogador pode ter largado algo depois de pedir
+    const inv = await banco.lerInventario(estado.mesaId, p.jogadorId);
+    const consumir = [];
+    for (const i of p.ingredientes) {
+      const e = inv.find(x => x.itemId === i.itemId);
+      if (!e || e.qtd < i.qtd) { toast(p.jogadorNome + " não tem mais " + i.qtd + "× " + i.nome + ". Use ↩ Cancelar."); return false; }
+      consumir.push({ itemId: i.itemId, qtd: i.qtd, qtdAtual: e.qtd });
+    }
+    let entregar = null;
+    if (status === "aprovado") {
+      const g = p.resultado.gaveta;
+      const it = (g === "armas" ? estado.armas : estado.equipamentos).find(x => x.id === p.resultado.itemId);
+      if (!it) { toast(estado.acervo ? p.resultado.nome + " não está mais no acervo." : "Abra seu acervo para aprovar."); return false; }
+      entregar = { item: { id: it.id, ...copiaParaMochila(g, it) }, qtd: p.resultado.qtd };
+    }
+    await banco.resolverPedido(estado.mesaId, p.id, status, p.jogadorId, consumir, entregar);
+    toast(status === "aprovado" ? "✅ " + p.jogadorNome + " fez " + p.resultado.qtd + "× " + p.resultado.nome
+                                : "💥 Falhou: " + p.jogadorNome + " perdeu os materiais");
+    return true;
+  } catch (erro) {
+    console.error(erro);
+    toast("Não deu certo. Veja sua conexão.");
+    return false;
+  }
+}
+
 // O que vai para a mochila do jogador: uma CÓPIA do item, sem o preço
 function copiaParaMochila(gaveta, it) {
   const base = { nome: it.nome, peso: it.peso ?? 0, foto: it.foto ?? null, notas: it.notas ?? "", categoria: gaveta === "armas" ? "arma" : "equipamento" };
@@ -2276,6 +2581,28 @@ async function iniciarJogador() {
     renderDocumentos();
   }));
 
+  // Crafting: receitas da mesa e meus pedidos
+  estado.pararDeOuvir.push(banco.ouvirReceitasMesa(estado.mesaId, l => {
+    estado.receitasMesa = l.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    renderCraft();
+  }));
+  estado.pararDeOuvir.push(banco.ouvirPedidos(estado.mesaId, estado.jogadorId, lista => {
+    // Pedido decidido pelo mestre: avisa e apaga (o recado já foi dado)
+    for (const p of lista) {
+      if (p.status === "pendente") continue;
+      const nome = p.resultado.qtd + "× " + p.resultado.nome;
+      const msg = p.status === "aprovado" ? "✅ Craft aprovado: " + nome
+        : p.status === "falhou" ? "💥 O craft de " + p.resultado.nome + " falhou. Os materiais se perderam."
+        : "↩ O mestre cancelou o pedido: " + p.resultado.nome;
+      // Espera um pouquinho para este aviso aparecer depois do "Você recebeu..."
+      setTimeout(() => toast(msg), 400);
+      navigator.vibrate?.(p.status === "falhou" ? [200, 100, 200] : 200);
+      banco.apagarPedido(estado.mesaId, p.id);
+    }
+    estado.meusPedidos = lista.filter(p => p.status === "pendente");
+    renderCraft();
+  }));
+
   // NPCs: só os que eu conheço. Quando o mestre apresenta, a foto aparece grande.
   // "aviso" guarda o horário da última apresentação para cada jogador.
   let avisosVistos = null, estadosVistos = null;
@@ -2354,6 +2681,7 @@ async function iniciarJogador() {
     anterior = new Map(inv.map(e => [e.itemId, e.qtd]));
     estado.inventario = inv.filter(e => e.qtd > 0).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     renderMochila();
+    renderCraft();
     renderCarga();
   }));
 }
@@ -2451,6 +2779,49 @@ function renderMochila() {
       <div class="acoes"><button id="ver-fechar">Fechar</button></div>`,
       cx => $("#ver-fechar", cx).addEventListener("click", fecharModal));
   }));
+}
+
+// Crafting: só aparecem as receitas que a mochila já permite (e as que estão esperando o mestre)
+function renderCraft() {
+  const caixa = $("#j-craft");
+  if (!caixa) return;
+  const tenho = id => estado.inventario.find(e => e.itemId === id)?.qtd ?? 0;
+  const pedidoDe = id => estado.meusPedidos.find(p => p.receitaId === id);
+  const receitas = (estado.receitasMesa ?? []).filter(r =>
+    pedidoDe(r.id) || (r.ingredientes?.length && r.ingredientes.every(i => tenho(i.itemId) >= i.qtd)));
+  // Pedidos de receitas que o mestre apagou continuam aparecendo até ele decidir
+  const orfaos = estado.meusPedidos.filter(p => !(estado.receitasMesa ?? []).some(r => r.id === p.receitaId));
+  if (!receitas.length && !orfaos.length) { caixa.innerHTML = ""; return; }
+  const cartao = (r, p) => `
+    <div class="card receita">
+      <div><b>${esc(r.nome)}</b>${r.nome !== r.resultado.nome || r.resultado.qtd > 1 ? ` <span style="color:var(--mutado)">→ ${r.resultado.qtd}× ${esc(r.resultado.nome)}</span>` : ""}</div>
+      <div class="det">Usa: ${esc(textoIngredientes(r))}</div>
+      ${r.notas ? `<div class="det">📝 ${esc(r.notas)}</div>` : ""}
+      ${p ? `<div class="carga-linha" style="margin-top:10px"><span>⏳ Esperando o mestre</span><button data-desistir="${esc(p.id)}">Desistir</button></div>`
+          : `<button class="primario" style="margin-top:10px" data-pedir="${esc(r.id)}">Pedir ao mestre</button>`}
+    </div>`;
+  caixa.innerHTML = `<h2>🔨 Dá para fazer</h2>
+    ${receitas.map(r => cartao(r, pedidoDe(r.id))).join("")}
+    ${orfaos.map(p => cartao({ ...p, nome: p.resultado.nome }, p)).join("")}`;
+  caixa.querySelectorAll("[data-pedir]").forEach(b => b.addEventListener("click", async () => {
+    const r = receitas.find(x => x.id === b.dataset.pedir);
+    if (!r) return;
+    b.disabled = true;
+    try {
+      await banco.criarPedido(estado.mesaId, {
+        jogadorId: estado.jogadorId, jogadorNome: estado.jogadorNome, receitaId: r.id,
+        resultado: r.resultado, ingredientes: r.ingredientes, notas: r.notas ?? "",
+        status: "pendente", quando: Date.now()
+      });
+      toast("Pedido enviado ao mestre");
+    } catch (erro) {
+      console.error(erro);
+      b.disabled = false;
+      toast("Não deu para pedir. Veja sua conexão.");
+    }
+  }));
+  caixa.querySelectorAll("[data-desistir]").forEach(b => b.addEventListener("click", () =>
+    banco.apagarPedido(estado.mesaId, b.dataset.desistir)));
 }
 
 // Pessoas conhecidas: miniaturas; tocar mostra a foto grande
@@ -2617,7 +2988,7 @@ function modalVerDocumento(d) {
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-11-2c";
+const VERSAO_APP = "2026-12-11-3";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
