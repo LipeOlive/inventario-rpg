@@ -219,6 +219,17 @@
   .receita .botoes-craft { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
   .receita .botoes-craft button { padding-inline: 4px; }
 
+  /* Calculadora de ficha */
+  .calc-atr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+  .calc-cx { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--borda); border-radius: 10px; padding: 8px 10px; }
+  .calc-cx input { width: 56px; margin: 0; padding: 6px; text-align: center; }
+  .calc-cx select { width: auto; margin: 0 0 0 4px; padding: 4px 6px; }
+  .calc-cx b, .calc-ln b { margin-left: auto; font-size: 1.1rem; }
+  .calc-ln { display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 0; border-top: 1px solid var(--borda); color: var(--texto); }
+  .calc-ln input { width: auto; margin: 0; }
+  .calc-ln small { color: var(--mutado); }
+  #cl-nivel { width: 64px; }
+
   /* Faixa "nova versão" */
   .faixa-versao {
     position: fixed; top: 0; left: 0; right: 0; z-index: 30; border-radius: 0;
@@ -260,7 +271,7 @@
   <section id="tela-mestre" class="oculto">
     <header class="topo">
       <div><small>Mestre · mesa</small><strong id="m-mesa"></strong></div>
-      <div style="display:flex; gap:8px"><button id="bt-convidar">🔗 Convidar</button><button class="sair">Sair</button></div>
+      <div style="display:flex; gap:8px"><button class="bt-calc" title="Calculadora">🧮</button><button id="bt-convidar">🔗 Convidar</button><button class="sair">Sair</button></div>
     </header>
 
     <div class="abas">
@@ -283,7 +294,7 @@
   <section id="tela-jogador" class="oculto">
     <header class="topo">
       <div><small id="j-mesa"></small><strong id="j-nome"></strong></div>
-      <button class="sair">Sair</button>
+      <div style="display:flex; gap:8px"><button class="bt-calc" title="Calculadora">🧮</button><button class="sair">Sair</button></div>
     </header>
     <div id="j-combate"></div>
 
@@ -2981,6 +2992,124 @@ function modalVerDocumento(d) {
 }
 
 // =====================================================================
+// CALCULADORA DE FICHA (D&D 5e)
+// ---------------------------------------------------------------------
+// A ficha continua no papel; aqui ficam só as contas. Os números ficam
+// guardados neste aparelho (um conjunto para o mestre, outro para o jogador).
+//   modificador  = arredonda para baixo (valor − 10) ÷ 2
+//   proficiência = 2 + arredonda para baixo (nível − 1) ÷ 4
+//   perícia/teste = modificador (+ proficiência se treinado)
+// =====================================================================
+const ATRIBUTOS = ["FOR", "DES", "CON", "INT", "SAB", "CAR"];
+const PERICIAS = [
+  ["Acrobacia", "DES"], ["Adestrar animais", "SAB"], ["Arcanismo", "INT"], ["Atletismo", "FOR"],
+  ["Atuação", "CAR"], ["Enganação", "CAR"], ["Furtividade", "DES"], ["História", "INT"],
+  ["Intimidação", "CAR"], ["Intuição", "SAB"], ["Investigação", "INT"], ["Medicina", "SAB"],
+  ["Natureza", "INT"], ["Percepção", "SAB"], ["Persuasão", "CAR"], ["Prestidigitação", "DES"],
+  ["Religião", "INT"], ["Sobrevivência", "SAB"]
+];
+const KG_POR_FOR = 7.5;                                  // carga máxima = FOR × 7,5 kg
+const modDe = v => Math.floor((v - 10) / 2);
+const profDe = nivel => 2 + Math.floor((nivel - 1) / 4);
+const sinal = n => (n >= 0 ? "+" : "") + n;
+const limitar = (n, min, max) => Math.max(min, Math.min(max, n));
+
+function abrirCalculadora() {
+  const chave = "rpg-calc-" + (estado.papel || "jogador");
+  let salvo = null;
+  try { salvo = JSON.parse(localStorage.getItem(chave)); } catch {}
+  // Começa com o conjunto padrão (15, 14, 13, 12, 10, 8)
+  const c = {
+    nivel: salvo?.nivel ?? 1,
+    atr: { FOR: 15, DES: 14, CON: 13, INT: 12, SAB: 10, CAR: 8, ...(salvo?.atr ?? {}) },
+    tr: salvo?.tr ?? [],          // testes de resistência treinados
+    per: salvo?.per ?? [],        // perícias treinadas (pelo nome)
+    conj: salvo?.conj ?? "CAR"    // atributo de conjuração (paladino usa CAR)
+  };
+  const salvar = () => { try { localStorage.setItem(chave, JSON.stringify(c)); } catch {} };
+  const ehJogador = estado.papel === "jogador";
+
+  abrirModal(`
+    <h3>🧮 Calculadora</h3>
+    <div style="color:var(--mutado); font-size:.9rem">Regras do D&D 5e. Os números ficam salvos neste aparelho.</div>
+    <div class="carga-linha" style="margin-top:12px">
+      <label class="cap">Nível <input id="cl-nivel" type="text" inputmode="numeric" value="${c.nivel}"></label>
+      <span>Proficiência <b id="cl-prof"></b></span>
+    </div>
+    <div class="calc-atr">${ATRIBUTOS.map(a => `
+      <div class="calc-cx"><span>${a}</span><input data-atr="${a}" type="text" inputmode="numeric" value="${c.atr[a]}"><b id="cl-m-${a}"></b></div>`).join("")}
+    </div>
+    <div class="calc-atr">
+      <div class="calc-cx"><span>Iniciativa</span><b id="cl-ini"></b></div>
+      <div class="calc-cx"><span>CA sem armadura</span><b id="cl-ca"></b></div>
+      <div class="calc-cx"><span>Percepção passiva</span><b id="cl-pp"></b></div>
+      <div class="calc-cx"><span>CD magia<select id="cl-conj">${ATRIBUTOS.map(a =>
+        `<option ${a === c.conj ? "selected" : ""}>${a}</option>`).join("")}</select></span><b id="cl-cd"></b></div>
+    </div>
+    <div class="carga-linha"><span>Carga máxima <span style="color:var(--mutado)">(FOR × 7,5 kg)</span></span><b id="cl-carga"></b></div>
+    ${ehJogador ? `<button id="cl-usar" class="primario" style="margin-top:8px">Usar como limite da mochila</button>` : ""}
+    <h3 style="margin-top:16px; font-size:1.05rem">Testes de resistência</h3>
+    ${ATRIBUTOS.map(a => `<label class="calc-ln"><input type="checkbox" data-tr="${a}" ${c.tr.includes(a) ? "checked" : ""}> ${a}<b id="cl-t-${a}"></b></label>`).join("")}
+    <h3 style="margin-top:16px; font-size:1.05rem">Perícias <span style="color:var(--mutado); font-size:.85rem">(marque as treinadas)</span></h3>
+    ${PERICIAS.map(([nome, a], i) => `<label class="calc-ln"><input type="checkbox" data-per="${i}" ${c.per.includes(nome) ? "checked" : ""}>
+      ${nome} <small>${a}</small><b id="cl-p-${i}"></b></label>`).join("")}
+    <div class="acoes"><button id="cl-fechar">Fechar</button></div>`, caixa => {
+
+    const calcular = () => {
+      const prof = profDe(c.nivel), m = a => modDe(c.atr[a]);
+      const treinada = nome => c.per.includes(nome);
+      $("#cl-prof", caixa).textContent = sinal(prof);
+      ATRIBUTOS.forEach(a => {
+        $("#cl-m-" + a, caixa).textContent = sinal(m(a));
+        $("#cl-t-" + a, caixa).textContent = sinal(m(a) + (c.tr.includes(a) ? prof : 0));
+      });
+      PERICIAS.forEach(([nome, a], i) => { $("#cl-p-" + i, caixa).textContent = sinal(m(a) + (treinada(nome) ? prof : 0)); });
+      $("#cl-ini", caixa).textContent = sinal(m("DES"));
+      $("#cl-ca", caixa).textContent = 10 + m("DES");
+      $("#cl-pp", caixa).textContent = 10 + m("SAB") + (treinada("Percepção") ? prof : 0);
+      $("#cl-cd", caixa).textContent = 8 + prof + m(c.conj);
+      $("#cl-carga", caixa).textContent = kg(c.atr.FOR * KG_POR_FOR);
+      salvar();
+    };
+
+    // Campo vazio ou inválido não apaga o número salvo: usa um valor neutro só na conta
+    $("#cl-nivel", caixa).addEventListener("input", e => {
+      const n = parseInt(e.target.value, 10);
+      c.nivel = Number.isFinite(n) ? limitar(n, 1, 20) : 1;
+      calcular();
+    });
+    caixa.querySelectorAll("[data-atr]").forEach(campo => campo.addEventListener("input", () => {
+      const n = parseInt(campo.value, 10);
+      c.atr[campo.dataset.atr] = Number.isFinite(n) ? limitar(n, 1, 30) : 10;
+      calcular();
+    }));
+    caixa.querySelectorAll("[data-tr]").forEach(chk => chk.addEventListener("change", () => {
+      c.tr = ATRIBUTOS.filter(a => $(`[data-tr="${a}"]`, caixa).checked);
+      calcular();
+    }));
+    caixa.querySelectorAll("[data-per]").forEach(chk => chk.addEventListener("change", () => {
+      c.per = PERICIAS.filter((_, i) => $(`[data-per="${i}"]`, caixa).checked).map(([nome]) => nome);
+      calcular();
+    }));
+    $("#cl-conj", caixa).addEventListener("change", e => { c.conj = e.target.value; calcular(); });
+    $("#cl-usar", caixa)?.addEventListener("click", async () => {
+      const limite = c.atr.FOR * KG_POR_FOR;
+      try {
+        await banco.definirCapacidade(estado.mesaId, estado.jogadorId, limite);
+        toast("Limite da mochila: " + kg(limite));
+      } catch (erro) {
+        console.error(erro);
+        toast("Não deu para salvar. Veja sua conexão.");
+      }
+    });
+    $("#cl-fechar", caixa).addEventListener("click", fecharModal);
+    calcular();
+  });
+}
+
+document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", abrirCalculadora));
+
+// =====================================================================
 // AVISO DE NOVA VERSÃO
 // ---------------------------------------------------------------------
 // O navegador guarda uma cópia da página (cache) e às vezes mostra a
@@ -2988,7 +3117,7 @@ function modalVerDocumento(d) {
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-11-3";
+const VERSAO_APP = "2026-12-14-calc";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
