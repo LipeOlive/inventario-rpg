@@ -839,6 +839,13 @@ function criarBancoLocal() {
     // --- NPCs apresentados nesta mesa (cópia SEM as notas secretas) ---
     ouvirNpcsMesa: (m, cb) =>
       ouvir(b => Object.entries(mesa(b, m).npcs ?? {}).map(([id, d]) => ({ id, ...d })), cb),
+    async definirEstadoNpc(m, id, dados, est) {
+      const b = lerBanco(), ms = mesa(b, m);
+      ms.npcs ??= {};
+      const n = (ms.npcs[id] ??= { conhecem: {}, aviso: {} });
+      Object.assign(n, dados, { estado: est });
+      gravar(b);
+    },
     async apresentarNpc(m, id, dados, ids) {
       const b = lerBanco(), ms = mesa(b, m);
       ms.npcs ??= {};
@@ -1078,6 +1085,7 @@ async function criarBancoFirebase() {
     },
     atualizarNpcMesa: (m, id, dados) => fs.updateDoc(ref(m, "npcs", id), dados),
     mudarEstadoNpc: (m, id, est) => fs.updateDoc(ref(m, "npcs", id), { estado: est }),
+    definirEstadoNpc: (m, id, dados, est) => fs.setDoc(ref(m, "npcs", id), { ...dados, estado: est }, { merge: true }),
     // FieldPath("conhecem", jog) = o campo "jog" dentro do mapa "conhecem"
     esquecerNpc: (m, id, jog) => fs.updateDoc(ref(m, "npcs", id),
       new fs.FieldPath("conhecem", jog), fs.deleteField(), new fs.FieldPath("aviso", jog), fs.deleteField()),
@@ -1528,8 +1536,13 @@ function vidaDe(p) {
     const j = estado.jogadores.find(x => x.id === p.jogadorId);
     return { pv: j?.pv ?? 0, pvMax: j?.pvMax ?? 0, nome: j?.nome ?? p.nome, foto: j?.foto };
   }
-  return { pv: p.pv, pvMax: p.pvMax, nome: p.nome };
+  return { pv: p.pv, pvMax: p.pvMax, nome: p.nome, foto: p.tipo === "npc" ? fotoNpc(p.npcId) : undefined };
 }
+
+// Foto do NPC: o mestre tem o acervo; o jogador só tem a dos NPCs que conhece
+const fotoNpc = id => (estado.papel === "mestre" ? estado.npcs : estado.npcsConhecidos ?? []).find(n => n.id === id)?.foto;
+// NPC inimigo esconde a vida dos jogadores, como os monstros
+const vidaOculta = p => p.tipo === "inimigo" || (p.tipo === "npc" && p.lado !== "aliado");
 
 // Estado pela fração f = PV atual ÷ PV máximo (mesma ideia da barra de carga)
 function estadoVida(pv, pvMax) {
@@ -1546,8 +1559,8 @@ function htmlBarraVida(pv, pvMax, inimigo = false) {
   return `<div class="barra ${inimigo ? "inim" : ""}"><div class="${e.classe}" style="width:${e.fracao * 100}%"></div></div>`;
 }
 
-// Inimigo com vida zerada fica na lista, mas perde a vez
-const caido = p => p.tipo === "inimigo" && p.pv <= 0;
+// Inimigo ou NPC com vida zerada fica na lista, mas perde a vez
+const caido = p => p.tipo !== "jogador" && p.pv <= 0;
 
 // Próximo da fila, pulando inimigos caídos. Ao voltar ao topo, soma 1 rodada.
 function proximoTurno(c) {
@@ -1590,7 +1603,7 @@ function renderCombateMestre() {
         <strong>${ic("espadas")} Rodada ${c.rodada}</strong>
         <div style="display:flex; gap:6px">
           <button id="cb-desfazer" ${estado.desfazer.length ? "" : "disabled"} title="Desfazer última mudança de vida">${ic("voltar")} Desfazer</button>
-          <button id="cb-reforco">+ Inimigo</button>
+          <button id="cb-reforco">+ Adicionar</button>
         </div>
       </div>
       <div class="vez">Vez de: <b>${esc(vez ? vidaDe(vez).nome : "—")}</b>${depois ? " · próximo: " + esc(vidaDe(depois).nome) : ""}</div>
@@ -1634,9 +1647,10 @@ function htmlParticipanteMestre(pid, c) {
     <div class="part ${pid === c.turno ? "atual" : ""} ${caido(p) ? "caido" : ""}" data-pid="${esc(pid)}">
       <span class="ini">${esc(p.iniciativa)}</span>
       <div class="meio">
-        <div class="nome">${p.tipo === "jogador" ? htmlAvatar(foto, 24) + " " + esc(nome) : `<span class="ver-monstro" data-ver>${esc(nome)}</span>`}</div>
-        <div class="det">${pv}${pvMax ? " / " + pvMax : ""} PV · ${e.texto}</div>
-        ${htmlBarraVida(pv, pvMax, p.tipo === "inimigo")}
+        <div class="nome">${p.tipo === "jogador" ? htmlAvatar(foto, 24) + " " + esc(nome)
+          : (p.tipo === "npc" ? htmlAvatar(foto, 24) + " " : "") + `<span class="ver-monstro" data-ver>${esc(nome)}</span>`}</div>
+        <div class="det">${pv}${pvMax ? " / " + pvMax : ""} PV · ${e.texto}${p.tipo === "npc" ? " · NPC " + (p.lado === "aliado" ? "aliado" : "inimigo") : ""}</div>
+        ${htmlBarraVida(pv, pvMax, vidaOculta(p))}
       </div>
       <div class="bts">
         <button data-acao="-1">−1</button><button data-acao="-5">−5</button><button data-acao="valor" title="Dano ou cura">±</button><button data-acao="subir" title="Subir na ordem">↑</button>
@@ -1651,6 +1665,34 @@ function mudarVida(pid, delta, registrar = true) {
   if (p.tipo === "jogador") banco.alterarPvJogador(estado.mesaId, p.jogadorId, delta);
   else banco.alterarPvInimigo(estado.mesaId, pid, delta);
   if (registrar) estado.desfazer = [...estado.desfazer, { pid, delta }].slice(-20);
+  // NPC chegou a 0 PV agora: pergunta se morreu
+  if (registrar && p.tipo === "npc" && p.pv > 0 && p.pv + delta <= 0) perguntarMorteNpc(p);
+}
+
+function perguntarMorteNpc(p) {
+  const n = estado.npcs.find(x => x.id === p.npcId);
+  abrirModal(`
+    <h3>${ic("pessoa")} ${esc(p.nome)}</h3>
+    <p>Chegou a 0 PV. Marcar como morto?</p>
+    <p class="vazio">Morto: a foto fica cinza para todos e quem conhece o NPC recebe o aviso.</p>
+    <div class="acoes">
+      <button id="mn-morto" class="perigo">Marcar como morto</button>
+      <button id="mn-nao">Não, só caído</button>
+    </div>`, cx => {
+    $("#mn-morto", cx).addEventListener("click", async e => {
+      e.target.disabled = true;
+      try {
+        await banco.definirEstadoNpc(estado.mesaId, p.npcId, n ? copiaNpc(n) : { nome: p.nome, funcao: "", foto: null }, "morto");
+        fecharModal();
+        toast("Marcado como morto: " + p.nome);
+      } catch (erro) {
+        console.error(erro);
+        e.target.disabled = false;
+        toast("Não deu para marcar. Veja sua conexão.");
+      }
+    });
+    $("#mn-nao", cx).addEventListener("click", fecharModal);
+  });
 }
 
 // Desfazer = aplicar o contrário da última mudança
@@ -1709,6 +1751,47 @@ function htmlEscolherMonstros() {
     <button id="cm-novo-monstro" style="width:100%; margin-top:8px">+ Novo monstro</button>`;
 }
 
+// NPCs do acervo para entrar na luta. O lado (aliado ou inimigo) é escolhido na hora.
+function htmlEscolherNpcs() {
+  if (!estado.acervo) return "";
+  const vivos = estado.npcs.filter(n => (estado.npcsMesa.find(x => x.id === n.id)?.estado ?? "vivo") !== "morto");
+  if (!vivos.length) return "";
+  return `
+    <h2>NPCs</h2>
+    <div class="lista">${vivos.map(n => `
+      <div class="monstro" data-escolher-npc="${esc(n.id)}">
+        ${htmlFoto(n.foto, "foto", "pessoa")}
+        <div class="meio"><div class="nome">${esc(n.nome)}</div><div class="det">${n.pvMax ? esc(n.pvMax) + " PV" : "PV não definido"}</div></div>
+        <div style="display:flex; flex-direction:column; gap:4px">
+          <button data-lado="aliado" style="padding:6px 10px">Aliado</button>
+          <button data-lado="inimigo" class="perigo" style="padding:6px 10px">Inimigo</button>
+        </div>
+      </div>`).join("")}</div>`;
+}
+
+function ligarEscolherNpcs(caixa, jaNaLuta, aoCriar) {
+  caixa.querySelectorAll("[data-escolher-npc]").forEach(linha => linha.querySelectorAll("[data-lado]").forEach(b =>
+    b.addEventListener("click", () => {
+      const n = estado.npcs.find(x => x.id === linha.dataset.escolherNpc);
+      if (!n) return;
+      if (jaNaLuta(n.id)) return toast(n.nome + " já está no combate.");
+      aoCriar({ id: "n_" + n.id, npcId: n.id, nome: n.nome, lado: b.dataset.lado, pvMax: n.pvMax ?? "", semPv: !n.pvMax, iniciativa: "" });
+    })));
+}
+
+// Dados que vão para o combate (monstro ou NPC). Devolve texto de erro se faltar algo.
+function participanteDe(i) {
+  const ini = lerIniciativa(i.iniciativa);
+  if (ini === null) return "Falta a iniciativa de " + i.nome + ".";
+  if (i.npcId) {
+    const pv = parseInt(i.pvMax, 10);
+    if (!(pv > 0)) return "Falta o PV de " + i.nome + ".";
+    return { tipo: "npc", npcId: i.npcId, lado: i.lado, nome: i.nome, iniciativa: ini, pv, pvMax: pv };
+  }
+  // Cópia do monstro: mudar o bestiário depois não afeta esta luta
+  return { tipo: "inimigo", monstroId: i.monstroId, nome: i.nome, iniciativa: ini, pv: i.pvMax, pvMax: i.pvMax };
+}
+
 // Cria as cópias que entram na luta: Zumbi × 3 → Zumbi 1, Zumbi 2, Zumbi 3.
 // "jaExistem" = quantos desse monstro já estão na luta (continua a numeração).
 function criarCopias(mo, qtd, jaExistem) {
@@ -1737,15 +1820,20 @@ function ligarEscolherMonstros(caixa, contar, aoCriar) {
 // Linhas dos inimigos já escolhidos, cada uma com o campo de iniciativa
 const htmlLinhasInimigos = lista => lista.length ? lista.map(i => `
   <div class="linha-setup">
-    <span class="nome">${esc(i.nome)} <span style="color:var(--mutado)">(${i.pvMax} PV)</span></span>
+    <span class="nome">${esc(i.nome)} <span style="color:var(--mutado)">(${i.npcId ? (i.lado === "aliado" ? "aliado" : "inimigo") + (i.semPv ? "" : " · " + i.pvMax + " PV") : i.pvMax + " PV"})</span></span>
+    ${i.semPv ? `<input type="text" inputmode="numeric" placeholder="PV" data-pv-npc="${esc(i.id)}" value="${esc(i.pvMax)}">` : ""}
     <input type="text" inputmode="numeric" placeholder="Inic." data-ini-inim="${esc(i.id)}" value="${esc(i.iniciativa)}">
     <button class="tirar" data-tirar-inim="${esc(i.id)}" title="Tirar" aria-label="Tirar">${ic("x")}</button>
-  </div>`).join("") : `<p class="vazio">Nenhum inimigo ainda. Escolha no bestiário abaixo.</p>`;
+  </div>`).join("") : `<p class="vazio">Ninguém ainda. Escolha no bestiário ou nos NPCs abaixo.</p>`;
 
 function ligarLinhasInimigos(caixaLista, lista, redesenhar) {
   caixaLista.querySelectorAll("[data-ini-inim]").forEach(inp => inp.addEventListener("input", () => {
     const i = lista.find(x => x.id === inp.dataset.iniInim);
     if (i) i.iniciativa = inp.value;
+  }));
+  caixaLista.querySelectorAll("[data-pv-npc]").forEach(inp => inp.addEventListener("input", () => {
+    const i = lista.find(x => x.id === inp.dataset.pvNpc);
+    if (i) i.pvMax = inp.value;
   }));
   caixaLista.querySelectorAll("[data-tirar-inim]").forEach(b => b.addEventListener("click", () => {
     const k = lista.findIndex(x => x.id === b.dataset.tirarInim);
@@ -1771,10 +1859,11 @@ function modalIniciarCombate(rascunho = { inimigos: [], jogadores: {} }) {
         <input type="text" inputmode="numeric" placeholder="Inic." data-ini-jog="${esc(j.id)}" value="${esc(r?.iniciativa ?? "")}">
       </div>`;
     }).join("") : `<p class="vazio">Nenhum jogador entrou na mesa ainda.</p>`}</div>
-    <h2>Inimigos</h2>
+    <h2>Inimigos e NPCs</h2>
     <div id="ic-inimigos"></div>
     <h2>Bestiário</h2>
     ${htmlEscolherMonstros()}
+    ${htmlEscolherNpcs()}
     <div class="acoes">
       <button id="ic-comecar" class="primario">Começar combate</button>
       <button id="ic-cancelar">Cancelar</button>
@@ -1783,6 +1872,7 @@ function modalIniciarCombate(rascunho = { inimigos: [], jogadores: {} }) {
     const desenhar = () => { lista.innerHTML = htmlLinhasInimigos(inimigos); ligarLinhasInimigos(lista, inimigos, desenhar); };
     const contar = id => inimigos.filter(i => i.monstroId === id).length;
     ligarEscolherMonstros(caixa, contar, novos => { inimigos.push(...novos); desenhar(); });
+    ligarEscolherNpcs(caixa, id => inimigos.some(i => i.npcId === id), n => { inimigos.push(n); desenhar(); });
     desenhar();
 
     const guardarRascunho = () => {
@@ -1810,10 +1900,9 @@ function modalIniciarCombate(rascunho = { inimigos: [], jogadores: {} }) {
         participantes["j_" + j.id] = { tipo: "jogador", jogadorId: j.id, nome: j.nome, iniciativa: ini };
       }
       for (const i of inimigos) {
-        const ini = lerIniciativa(i.iniciativa);
-        if (ini === null) return toast("Falta a iniciativa de " + i.nome + ".");
-        // Cópia do monstro: mudar o bestiário depois não afeta esta luta
-        participantes[i.id] = { tipo: "inimigo", monstroId: i.monstroId, nome: i.nome, iniciativa: ini, pv: i.pvMax, pvMax: i.pvMax };
+        const dados = participanteDe(i);
+        if (typeof dados === "string") return toast(dados);
+        participantes[i.id] = dados;
       }
       if (!Object.keys(participantes).length) return toast("Ninguém no combate ainda.");
       e.target.disabled = true;
@@ -1836,11 +1925,12 @@ function modalIniciarCombate(rascunho = { inimigos: [], jogadores: {} }) {
 function modalReforco(rascunho = { novos: [] }) {
   const novos = rascunho.novos;
   abrirModal(`
-    <h3>Adicionar inimigo</h3>
-    <p style="color:var(--mutado)">Ele entra na fila na posição da iniciativa.</p>
+    <h3>Adicionar ao combate</h3>
+    <p style="color:var(--mutado)">Entra na fila na posição da iniciativa.</p>
     <div id="rf-lista"></div>
     <h2>Bestiário</h2>
     ${htmlEscolherMonstros()}
+    ${htmlEscolherNpcs()}
     <div class="acoes">
       <button id="rf-ok" class="primario">Adicionar ao combate</button>
       <button id="rf-cancelar">Cancelar</button>
@@ -1851,6 +1941,8 @@ function modalReforco(rascunho = { novos: [] }) {
     const contar = id => Object.values(estado.combate?.participantes ?? {}).filter(p => p.monstroId === id).length
       + novos.filter(i => i.monstroId === id).length;
     ligarEscolherMonstros(caixa, contar, n => { novos.push(...n); desenhar(); });
+    ligarEscolherNpcs(caixa, id => !!estado.combate?.participantes["n_" + id] || novos.some(i => i.npcId === id),
+      n => { novos.push(n); desenhar(); });
     desenhar();
 
     $("#cm-novo-monstro", caixa)?.addEventListener("click", () => {
@@ -1861,13 +1953,15 @@ function modalReforco(rascunho = { novos: [] }) {
 
     $("#rf-ok", caixa).addEventListener("click", async e => {
       if (!estado.combate) return fecharModal();
-      if (!novos.length) return toast("Escolha pelo menos um inimigo.");
-      for (const i of novos) if (lerIniciativa(i.iniciativa) === null) return toast("Falta a iniciativa de " + i.nome + ".");
+      if (!novos.length) return toast("Escolha pelo menos um.");
+      const todos = novos.map(participanteDe);
+      const erro = todos.find(d => typeof d === "string");
+      if (erro) return toast(erro);
       e.target.disabled = true;
       const partes = { ...estado.combate.participantes };
       let ordem = [...estado.combate.ordem];
-      for (const i of novos) {
-        const dados = { tipo: "inimigo", monstroId: i.monstroId, nome: i.nome, iniciativa: lerIniciativa(i.iniciativa), pv: i.pvMax, pvMax: i.pvMax };
+      for (const [k, i] of novos.entries()) {
+        const dados = todos[k];
         // Entra antes do primeiro que tem iniciativa menor
         let pos = ordem.findIndex(id => (partes[id]?.iniciativa ?? -Infinity) < dados.iniciativa);
         if (pos < 0) pos = ordem.length;
@@ -1875,7 +1969,7 @@ function modalReforco(rascunho = { novos: [] }) {
         partes[i.id] = dados;
         await banco.adicionarParticipante(estado.mesaId, i.id, dados, ordem);
       }
-      toast(novos.length > 1 ? novos.length + " inimigos entraram no combate" : novos[0].nome + " entrou no combate");
+      toast(novos.length > 1 ? novos.length + " entraram no combate" : novos[0].nome + " entrou no combate");
       fecharModal();
     });
     $("#rf-cancelar", caixa).addEventListener("click", fecharModal);
@@ -1886,13 +1980,13 @@ function modalReforco(rascunho = { novos: [] }) {
 function modalVerMonstro(pid) {
   const p = estado.combate?.participantes[pid];
   if (!p) return;
-  const mo = estado.monstros.find(m => m.id === p.monstroId);
+  const mo = p.tipo === "npc" ? estado.npcs.find(n => n.id === p.npcId) : estado.monstros.find(m => m.id === p.monstroId);
   abrirModal(`
     <h3>${esc(p.nome)}</h3>
     <div style="color:var(--mutado)">${p.pv} / ${p.pvMax} PV</div>
     ${mo?.foto ? `<img class="foto-grande" src="${mo.foto}" alt="">` : ""}
     ${mo?.notas ? `<p style="white-space:pre-wrap">${esc(mo.notas)}</p>`
-      : `<p class="vazio">${mo ? "Sem notas." : "Este monstro não está mais no bestiário."}</p>`}
+      : `<p class="vazio">${mo ? "Sem notas." : "Não está mais no acervo."}</p>`}
     <div class="acoes"><button id="vm-fechar">Fechar</button></div>`,
     cx => $("#vm-fechar", cx).addEventListener("click", fecharModal));
 }
@@ -2286,11 +2380,13 @@ function modalNpc(npc) {
     camposHtml: `
       <label>Nome <input id="np-nome" maxlength="40" placeholder="ex.: Marta" value="${esc(npc?.nome ?? "")}"></label>
       <label>Função / local <input id="np-funcao" maxlength="60" placeholder="ex.: Ferreira · Vila Cinza" value="${esc(npc?.funcao ?? "")}"></label>
+      <label>PV (para o combate) <input id="np-pv" type="text" inputmode="numeric" placeholder="ex.: 12" value="${esc(npc?.pvMax ?? "")}"></label>
       <label>Notas secretas (só você vê) <textarea id="np-notas" maxlength="800" placeholder="Segredos, ligação com o culto...">${esc(npc?.notas ?? "")}</textarea></label>`,
     lerCampos: caixa => {
       const nome = valorDe(caixa, "#np-nome").trim();
       if (!nome) return "Dê um nome ao NPC.";
-      return { nome, funcao: valorDe(caixa, "#np-funcao").trim(), notas: valorDe(caixa, "#np-notas").trim() };
+      const pv = parseInt(valorDe(caixa, "#np-pv"), 10);
+      return { nome, funcao: valorDe(caixa, "#np-funcao").trim(), pvMax: pv > 0 ? pv : null, notas: valorDe(caixa, "#np-notas").trim() };
     }
   });
 }
@@ -2798,7 +2894,7 @@ function renderCombateJogador() {
         const p = c.participantes[pid];
         if (!p) return "";
         const atual = pid === c.turno ? "atual" : "";
-        if (p.tipo === "inimigo") return `
+        if (vidaOculta(p)) return `
           <div class="part ${atual}">
             <span class="ini">${esc(p.iniciativa)}</span>
             <div class="meio"><div class="nome">${esc(p.nome)}</div></div>
@@ -2809,7 +2905,7 @@ function renderCombateJogador() {
           <div class="part ${atual}">
             <span class="ini">${esc(p.iniciativa)}</span>
             <div class="meio">
-              <div class="nome">${htmlAvatar(foto, 24)} ${esc(nome)}${pid === meuId ? " (você)" : ""}</div>
+              <div class="nome">${htmlAvatar(foto, 24)} ${esc(nome)}${pid === meuId ? " (você)" : p.tipo === "npc" ? " (aliado)" : ""}</div>
               <div class="det">${pv}${pvMax ? " / " + pvMax : ""} PV · ${e.texto}</div>
               ${htmlBarraVida(pv, pvMax)}
             </div>
@@ -3427,7 +3523,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-14-foto";
+const VERSAO_APP = "2026-12-14-npc-combate";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
