@@ -414,7 +414,7 @@
         <button id="j-avatar" class="avatar" title="Foto do personagem" aria-label="Foto do personagem"><span data-ic="pessoa"></span></button>
         <div><small id="j-mesa"></small><strong id="j-nome"></strong><button id="j-titulo" class="titulo-pers oculto" title="Ver título"></button></div>
       </div>
-      <div style="display:flex; gap:8px"><button class="bt-calc bt-ic" title="Calculadora" aria-label="Calculadora"><span data-ic="calc"></span></button><button class="sair bt-ic" title="Sair" aria-label="Sair"><span data-ic="sair"></span></button></div>
+      <div style="display:flex; gap:8px"><button class="bt-calc bt-ic" title="Calculadora" aria-label="Calculadora"><span data-ic="calc"></span></button><button id="j-sair" class="bt-ic" title="Sair" aria-label="Sair"><span data-ic="sair"></span></button></div>
     </header>
     <div id="j-combate"></div>
 
@@ -744,6 +744,13 @@ function criarBancoLocal() {
       gravar(b);
     },
 
+    async removerJogador(m, id) {
+      const b = lerBanco(), ms = mesa(b, m);
+      delete ms.jogadores[id];
+      for (const [k, p] of Object.entries(ms.pedidos ?? {})) if (p.jogadorId === id) delete ms.pedidos[k];
+      gravar(b);
+    },
+
     async definirCapacidade(m, id, capacidade) {
       const b = lerBanco(), j = mesa(b, m).jogadores[id];
       if (j) { j.capacidade = capacidade; gravar(b); }
@@ -1012,6 +1019,21 @@ async function criarBancoFirebase() {
 
     registrarJogador: (m, id, nome) =>
       fs.setDoc(ref(m, "jogadores", id), { nome }, { merge: true }),
+
+    // Apaga o personagem: mochila, documentos, extrato, pedidos de craft e o próprio jogador.
+    // O Firestore não apaga subcoleções sozinho, então cada documento é apagado (em lotes de até 400).
+    async removerJogador(m, id) {
+      const refs = [];
+      for (const sub of ["inventario", "documentos", "extrato"])
+        (await fs.getDocs(col(m, "jogadores", id, sub))).forEach(d => refs.push(d.ref));
+      (await fs.getDocs(fs.query(col(m, "pedidos"), fs.where("jogadorId", "==", id)))).forEach(d => refs.push(d.ref));
+      refs.push(ref(m, "jogadores", id));   // por último: se algo falhar antes, o jogador continua lá
+      for (let i = 0; i < refs.length; i += 400) {
+        const lote = fs.writeBatch(db);
+        refs.slice(i, i + 400).forEach(r => lote.delete(r));
+        await lote.commit();
+      }
+    },
 
     definirCapacidade: (m, id, capacidade) =>
       fs.setDoc(ref(m, "jogadores", id), { capacidade }, { merge: true }),
@@ -1463,7 +1485,8 @@ function renderResumo() {
       <div class="mini">
         <span>${ic("doc")} ${esc(d.nome)}</span>
         <button data-tirar-doc="${esc(d.docId)}" title="Retirar documento" aria-label="Retirar documento">${ic("x")}</button>
-      </div>`).join("")}`;
+      </div>`).join("")}
+    <button data-expulsar class="perigo" style="width:100%; margin-top:12px">${ic("sair")} Expulsar da mesa</button>`;
 
   caixa.querySelectorAll("[data-tirar]").forEach(b => b.addEventListener("click", () => {
     const e = inv.find(x => x.itemId === b.dataset.tirar);
@@ -1472,6 +1495,29 @@ function renderResumo() {
   caixa.querySelectorAll("[data-tirar-doc]").forEach(b => b.addEventListener("click", () =>
     banco.removerDocumento(estado.mesaId, jogador.id, b.dataset.tirarDoc)));
   caixa.querySelector("[data-titulo]")?.addEventListener("click", () => modalDarTitulo(jogador));
+  caixa.querySelector("[data-expulsar]").addEventListener("click", () => abrirModal(`
+    <h3>${ic("sair")} Expulsar ${esc(jogador.nome)}?</h3>
+    <p>O personagem sai da mesa e some da tela dele.</p>
+    <p class="vazio">Apaga mochila, documentos, créditos, extrato, vida, foto e título dele nesta mesa. Não dá para desfazer. Se ele entrar de novo, começa do zero.</p>
+    <div class="acoes">
+      <button id="ex-sim" class="perigo">Expulsar</button>
+      <button id="ex-nao">Cancelar</button>
+    </div>`, cx => {
+    $("#ex-nao", cx).addEventListener("click", fecharModal);
+    $("#ex-sim", cx).addEventListener("click", async e => {
+      e.target.disabled = true;
+      try {
+        await apagarPersonagem(estado.mesaId, jogador.id, estado.combate);
+        estado.selecionado = null;
+        fecharModal();
+        toast("Expulso da mesa: " + jogador.nome);
+      } catch (erro) {
+        console.error(erro);
+        e.target.disabled = false;
+        toast("Não deu para expulsar. Veja sua conexão.");
+      }
+    });
+  }));
   caixa.querySelector("[data-ver-foto]")?.addEventListener("click", () => abrirModal(`
     <h3>${ic("pessoa")} ${esc(jogador.nome)}</h3>
     <img class="foto-grande" src="${jogador.foto}" alt="">
@@ -1596,6 +1642,28 @@ function proximoTurno(c) {
     if (p && !caido(p)) return { turno: c.ordem[i], rodada };
   }
   return { turno: c.turno, rodada: c.rodada };   // todos caídos: não mexe
+}
+
+// Campos para tirar alguém do combate (se for a vez dele, passa para o próximo)
+function tirarDoCombate(c, pid) {
+  if (!c?.participantes?.[pid]) return null;
+  const participantes = { ...c.participantes };
+  delete participantes[pid];
+  const ordem = c.ordem.filter(x => x !== pid);
+  let turno = c.turno, rodada = c.rodada;
+  if (turno === pid) {
+    const prox = proximoTurno(c);
+    turno = prox.turno === pid ? null : prox.turno;
+    rodada = prox.rodada;
+  }
+  return { participantes, ordem, turno: turno ?? ordem[0] ?? null, rodada };
+}
+
+// Apaga o personagem da mesa (sair de vez ou expulsão)
+async function apagarPersonagem(m, jogadorId, combate) {
+  const campos = tirarDoCombate(combate, "j_" + jogadorId);
+  if (campos) await banco.atualizarCombate(m, campos);
+  await banco.removerJogador(m, jogadorId);
 }
 
 // Quem joga depois do turno atual (para o aviso "próximo: ...")
@@ -2869,6 +2937,39 @@ function modalMonstro(monstro, aoSalvar, aoCancelar) {
 // ---------- Jogador ----------
 
 // Cartão "Vida" do jogador (vale dentro e fora do combate)
+// Sair: fechar (continua na mesa) ou sair de vez (apaga o personagem)
+$("#j-sair").addEventListener("click", () => abrirModal(`
+  <h3>${ic("sair")} Sair</h3>
+  <div class="acoes">
+    <button id="js-fechar" class="primario">Fechar e continuar na mesa</button>
+    <p class="vazio" style="margin:-4px 0 4px">Mochila, créditos e vida ficam guardados. Para voltar, use as mesas recentes.</p>
+    <button id="js-sair" class="perigo">Sair da mesa de vez</button>
+    <p class="vazio" style="margin:-4px 0 4px">Apaga seu personagem desta mesa: mochila, documentos, créditos, foto e título. Não dá para desfazer.</p>
+    <button id="js-cancelar">Cancelar</button>
+  </div>`, cx => {
+  $("#js-fechar", cx).addEventListener("click", sair);
+  $("#js-cancelar", cx).addEventListener("click", fecharModal);
+  $("#js-sair", cx).addEventListener("click", async e => {
+    const b = e.target;
+    if (!b.dataset.confirmado) { b.dataset.confirmado = "1"; b.textContent = "Toque de novo para sair de vez"; return; }
+    b.disabled = true;
+    const m = estado.mesaId, id = estado.jogadorId, combate = estado.combate;
+    const chave = chaveHistorico({ mesaId: m, papel: "jogador", nome: estado.jogadorNome });
+    estado.meVi = false;   // para o app não achar que foi expulsão
+    try {
+      await apagarPersonagem(m, id, combate);
+      sair();
+      removerDoHistorico(chave);
+      renderRecentes();
+      toast("Você saiu da mesa");
+    } catch (erro) {
+      console.error(erro);
+      b.disabled = false;
+      toast("Não deu para sair. Veja sua conexão.");
+    }
+  });
+}));
+
 // Foto do personagem: só o próprio jogador coloca, troca ou tira
 $("#j-avatar").addEventListener("click", () => {
   const eu = estado.jogadores.find(j => j.id === estado.jogadorId);
@@ -2983,6 +3084,7 @@ async function iniciarJogador() {
   mostrarPainel("mochila");
   ["arquivos", "pessoas", "craft"].forEach(n => marcarSelo(n, false));
   estado.tituloVisto = undefined;
+  estado.meVi = false;
   $("#j-mesa").textContent = "Mesa " + estado.mesaNome;
   $("#j-nome").textContent = estado.jogadorNome;
   await banco.registrarJogador(estado.mesaId, estado.jogadorId, estado.jogadorNome);
@@ -3065,6 +3167,17 @@ async function iniciarJogador() {
   // Ouve a lista de jogadores para saber a própria capacidade salva
   estado.pararDeOuvir.push(banco.ouvirJogadores(estado.mesaId, jogadores => {
     const eu = jogadores.find(j => j.id === estado.jogadorId);
+    // Já estava na mesa e sumiu da lista: o mestre expulsou
+    if (eu) estado.meVi = true;
+    else if (estado.meVi) {
+      const chave = chaveHistorico({ mesaId: estado.mesaId, papel: "jogador", nome: estado.jogadorNome });
+      sair();
+      removerDoHistorico(chave);
+      renderRecentes();
+      toast("O mestre tirou você da mesa");
+      navigator.vibrate?.(300);
+      return;
+    }
     const campo = $("#j-cap");
     if (document.activeElement !== campo)
       campo.value = eu?.capacidade ? String(eu.capacidade).replace(".", ",") : "";
@@ -3730,7 +3843,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-14-npc-apagar";
+const VERSAO_APP = "2026-12-14-expulsar";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
