@@ -118,6 +118,14 @@
   .topo > div:first-child { min-width: 0; }
   .topo small { display: block; color: var(--mutado); font-size: .72rem; text-transform: uppercase; letter-spacing: 1px; }
   .topo strong { display: block; font-family: var(--fonte-titulo); font-weight: 500; font-size: 2.2rem; line-height: .9; letter-spacing: 2px; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Foto do personagem */
+  .quem { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .quem > div { min-width: 0; }
+  .avatar { width: 52px; height: 52px; padding: 0; flex-shrink: 0; overflow: hidden; color: var(--mutado); }
+  .avatar .ico { width: 26px; height: 26px; }
+  .avatar .av { width: 100% !important; height: 100% !important; border-radius: 0; }
+  .av { display: inline-block; flex-shrink: 0; border-radius: 3px; background: var(--card-2) center / cover no-repeat; filter: var(--filtro-foto); vertical-align: middle; }
+  .chip.com-foto { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 5px; }
   .titulo-linha { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .titulo-linha h2 { margin-bottom: 10px; }
 
@@ -399,7 +407,10 @@
   <!-- ============ TELA 3: JOGADOR ============ -->
   <section id="tela-jogador" class="oculto">
     <header class="topo">
-      <div><small id="j-mesa"></small><strong id="j-nome"></strong></div>
+      <div class="quem">
+        <button id="j-avatar" class="avatar" title="Foto do personagem" aria-label="Foto do personagem"><span data-ic="pessoa"></span></button>
+        <div><small id="j-mesa"></small><strong id="j-nome"></strong></div>
+      </div>
       <div style="display:flex; gap:8px"><button class="bt-calc bt-ic" title="Calculadora" aria-label="Calculadora"><span data-ic="calc"></span></button><button class="sair bt-ic" title="Sair" aria-label="Sair"><span data-ic="sair"></span></button></div>
     </header>
     <div id="j-combate"></div>
@@ -636,6 +647,11 @@ const ic = (nome, tam) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stro
 // Troca os <span data-ic="..."> do HTML pelos desenhos
 document.querySelectorAll("[data-ic]").forEach(el => { el.outerHTML = ic(el.dataset.ic); });
 
+// Rostinho do personagem (foto pequena ou o ícone de pessoa)
+const htmlAvatar = (foto, tam = 24) => foto
+  ? `<span class="av" style="width:${tam}px;height:${tam}px;background-image:url('${foto}')"></span>`
+  : ic("pessoa", tam);
+
 // HTML do quadradinho de foto (ou um ícone se não tiver foto)
 const htmlFoto = (foto, classe = "foto", icone = "caixa") =>
   foto ? `<div class="${classe}" style="background-image:url('${foto}')"></div>`
@@ -715,7 +731,7 @@ function criarBancoLocal() {
 
     ouvirJogadores: (m, cb) =>
       ouvir(b => Object.entries(mesa(b, m).jogadores)
-        .map(([id, d]) => ({ id, nome: d.nome, capacidade: d.capacidade, pv: d.pv, pvMax: d.pvMax, creditos: d.creditos })), cb),
+        .map(([id, d]) => ({ id, nome: d.nome, capacidade: d.capacidade, pv: d.pv, pvMax: d.pvMax, creditos: d.creditos, foto: d.foto })), cb),
 
     async registrarJogador(m, id, nome) {
       const b = lerBanco(), js = mesa(b, m).jogadores;
@@ -727,6 +743,11 @@ function criarBancoLocal() {
     async definirCapacidade(m, id, capacidade) {
       const b = lerBanco(), j = mesa(b, m).jogadores[id];
       if (j) { j.capacidade = capacidade; gravar(b); }
+    },
+
+    async definirFoto(m, id, foto) {
+      const b = lerBanco(), j = mesa(b, m).jogadores[id];
+      if (j) { j.foto = foto; gravar(b); }
     },
 
     ouvirInventario: (m, id, cb) =>
@@ -974,6 +995,9 @@ async function criarBancoFirebase() {
 
     definirCapacidade: (m, id, capacidade) =>
       fs.setDoc(ref(m, "jogadores", id), { capacidade }, { merge: true }),
+
+    definirFoto: (m, id, foto) =>
+      fs.setDoc(ref(m, "jogadores", id), { foto }, { merge: true }),
 
     ouvirInventario: (m, id, cb) =>
       fs.onSnapshot(col(m, "jogadores", id, "inventario"),
@@ -1377,7 +1401,7 @@ function renderJogadoresMestre() {
     return;
   }
   caixa.innerHTML = estado.jogadores.map(j =>
-    `<button class="chip ${j.id === estado.selecionado ? "ativo" : ""}" data-id="${esc(j.id)}">${esc(j.nome)}</button>`
+    `<button class="chip com-foto ${j.id === estado.selecionado ? "ativo" : ""}" data-id="${esc(j.id)}">${htmlAvatar(j.foto, 26)}${esc(j.nome)}</button>`
   ).join("");
   caixa.querySelectorAll(".chip").forEach(b =>
     b.addEventListener("click", () => selecionarJogador(b.dataset.id)));
@@ -1393,7 +1417,7 @@ function renderResumo() {
   const peso = pesoTotal(inv);
   const cap = jogador.capacidade;
   caixa.innerHTML = `
-    <div class="carga-linha"><strong style="font-size:1.05rem">Mochila de ${esc(jogador.nome)}</strong>
+    <div class="carga-linha"><strong style="font-size:1.05rem; display:flex; align-items:center; gap:8px">${jogador.foto ? `<span data-ver-foto style="cursor:pointer">${htmlAvatar(jogador.foto, 40)}</span>` : ""}Mochila de ${esc(jogador.nome)}</strong>
       <span>${kg(peso)}${cap ? " / " + kg(cap) : ""}</span></div>
     <div class="mini">
       <span>${ic("moedas")} ${textoCreditos(jogador.creditos)}</span>
@@ -1417,6 +1441,11 @@ function renderResumo() {
   }));
   caixa.querySelectorAll("[data-tirar-doc]").forEach(b => b.addEventListener("click", () =>
     banco.removerDocumento(estado.mesaId, jogador.id, b.dataset.tirarDoc)));
+  caixa.querySelector("[data-ver-foto]")?.addEventListener("click", () => abrirModal(`
+    <h3>${ic("pessoa")} ${esc(jogador.nome)}</h3>
+    <img class="foto-grande" src="${jogador.foto}" alt="">
+    <div class="acoes"><button id="vf-fechar">Fechar</button></div>`,
+    cx => $("#vf-fechar", cx).addEventListener("click", fecharModal)));
 
   // Créditos pelo mestre: dar (recompensa) ou cobrar (compra na narrativa)
   $("[data-creditos]", caixa).addEventListener("click", () => modalCreditos({
@@ -1497,7 +1526,7 @@ const ordenarPorIniciativa = parts => Object.entries(parts)
 function vidaDe(p) {
   if (p.tipo === "jogador") {
     const j = estado.jogadores.find(x => x.id === p.jogadorId);
-    return { pv: j?.pv ?? 0, pvMax: j?.pvMax ?? 0, nome: j?.nome ?? p.nome };
+    return { pv: j?.pv ?? 0, pvMax: j?.pvMax ?? 0, nome: j?.nome ?? p.nome, foto: j?.foto };
   }
   return { pv: p.pv, pvMax: p.pvMax, nome: p.nome };
 }
@@ -1599,13 +1628,13 @@ function renderCombateMestre() {
 function htmlParticipanteMestre(pid, c) {
   const p = c.participantes[pid];
   if (!p) return "";
-  const { pv, pvMax, nome } = vidaDe(p);
+  const { pv, pvMax, nome, foto } = vidaDe(p);
   const e = estadoVida(pv, pvMax);
   return `
     <div class="part ${pid === c.turno ? "atual" : ""} ${caido(p) ? "caido" : ""}" data-pid="${esc(pid)}">
       <span class="ini">${esc(p.iniciativa)}</span>
       <div class="meio">
-        <div class="nome">${p.tipo === "jogador" ? ic("pessoa", 15) + " " + esc(nome) : `<span class="ver-monstro" data-ver>${esc(nome)}</span>`}</div>
+        <div class="nome">${p.tipo === "jogador" ? htmlAvatar(foto, 24) + " " + esc(nome) : `<span class="ver-monstro" data-ver>${esc(nome)}</span>`}</div>
         <div class="det">${pv}${pvMax ? " / " + pvMax : ""} PV · ${e.texto}</div>
         ${htmlBarraVida(pv, pvMax, p.tipo === "inimigo")}
       </div>
@@ -2684,6 +2713,39 @@ function modalMonstro(monstro, aoSalvar, aoCancelar) {
 // ---------- Jogador ----------
 
 // Cartão "Vida" do jogador (vale dentro e fora do combate)
+// Foto do personagem: só o próprio jogador coloca, troca ou tira
+$("#j-avatar").addEventListener("click", () => {
+  const eu = estado.jogadores.find(j => j.id === estado.jogadorId);
+  abrirModal(`
+    <h3>${ic("pessoa")} Foto do personagem</h3>
+    ${eu?.foto ? `<img class="foto-grande" src="${eu.foto}" alt="">`
+               : `<p class="vazio">Escolha uma imagem para o seu personagem. O mestre e os colegas veem ela na lista e na fila de combate.</p>`}
+    <label>${eu?.foto ? "Trocar imagem" : "Escolher imagem"} <input id="fp-arquivo" type="file" accept="image/*"></label>
+    <div class="acoes">
+      ${eu?.foto ? `<button id="fp-tirar" class="perigo">Tirar foto</button>` : ""}
+      <button id="fp-fechar">Fechar</button>
+    </div>`, cx => {
+    $("#fp-fechar", cx).addEventListener("click", fecharModal);
+    $("#fp-arquivo", cx).addEventListener("change", async e => {
+      const arquivo = e.target.files[0];
+      if (!arquivo) return;
+      try {
+        const foto = await comprimirFoto(arquivo, 400, 0.72);
+        await banco.definirFoto(estado.mesaId, estado.jogadorId, foto);
+        fecharModal();
+        toast("Foto do personagem atualizada");
+      } catch {
+        toast("Não consegui abrir essa imagem. Tente outra.");
+      }
+    });
+    $("#fp-tirar", cx)?.addEventListener("click", async () => {
+      await banco.definirFoto(estado.mesaId, estado.jogadorId, null);
+      fecharModal();
+      toast("Foto retirada");
+    });
+  });
+});
+
 function renderVida(eu) {
   const pv = eu?.pv ?? 0, pvMax = eu?.pvMax ?? 0;
   const e = estadoVida(pv, pvMax);
@@ -2741,13 +2803,13 @@ function renderCombateJogador() {
             <span class="ini">${esc(p.iniciativa)}</span>
             <div class="meio"><div class="nome">${esc(p.nome)}</div></div>
           </div>`;
-        const { pv, pvMax, nome } = vidaDe(p);
+        const { pv, pvMax, nome, foto } = vidaDe(p);
         const e = estadoVida(pv, pvMax);
         return `
           <div class="part ${atual}">
             <span class="ini">${esc(p.iniciativa)}</span>
             <div class="meio">
-              <div class="nome">${ic("pessoa", 15)} ${esc(nome)}${pid === meuId ? " (você)" : ""}</div>
+              <div class="nome">${htmlAvatar(foto, 24)} ${esc(nome)}${pid === meuId ? " (você)" : ""}</div>
               <div class="det">${pv}${pvMax ? " / " + pvMax : ""} PV · ${e.texto}</div>
               ${htmlBarraVida(pv, pvMax)}
             </div>
@@ -2851,6 +2913,7 @@ async function iniciarJogador() {
       campo.value = eu?.capacidade ? String(eu.capacidade).replace(".", ",") : "";
     estado.capacidade = eu?.capacidade || 0;
     estado.jogadores = jogadores;   // para mostrar a vida dos colegas no combate
+    $("#j-avatar").innerHTML = htmlAvatar(eu?.foto, 52);
     renderCarga();
     renderVida(eu);
     renderCarteira();
@@ -3364,7 +3427,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-14-visual";
+const VERSAO_APP = "2026-12-14-foto";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
