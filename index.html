@@ -125,6 +125,9 @@
   .avatar .ico { width: 26px; height: 26px; }
   .avatar .av { width: 100% !important; height: 100% !important; border-radius: 0; }
   .av { display: inline-block; flex-shrink: 0; border-radius: 3px; background: var(--card-2) center / cover no-repeat; filter: var(--filtro-foto); vertical-align: middle; }
+  .titulo-pers { display: inline-flex; align-items: center; gap: 5px; margin-top: 5px; padding: 3px 8px 2px; font-size: .74rem; letter-spacing: 1px; text-transform: uppercase;
+    color: var(--destaque-texto); background: #2e1a12; border: 1px solid #5c3a22; border-radius: 3px; box-shadow: none; }
+  .calc-bonus { color: var(--destaque-texto); font-size: .85rem; }
   .chip.com-foto { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 5px; }
   .titulo-linha { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .titulo-linha h2 { margin-bottom: 10px; }
@@ -409,7 +412,7 @@
     <header class="topo">
       <div class="quem">
         <button id="j-avatar" class="avatar" title="Foto do personagem" aria-label="Foto do personagem"><span data-ic="pessoa"></span></button>
-        <div><small id="j-mesa"></small><strong id="j-nome"></strong></div>
+        <div><small id="j-mesa"></small><strong id="j-nome"></strong><button id="j-titulo" class="titulo-pers oculto" title="Ver título"></button></div>
       </div>
       <div style="display:flex; gap:8px"><button class="bt-calc bt-ic" title="Calculadora" aria-label="Calculadora"><span data-ic="calc"></span></button><button class="sair bt-ic" title="Sair" aria-label="Sair"><span data-ic="sair"></span></button></div>
     </header>
@@ -641,7 +644,8 @@ const ICONES = {
   enviar: '<path d="M7 17 17 7M9 7h8v8"/>',
   lista: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
   alvo: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
-  seta: '<path d="M5 12h14M13 6l6 6-6 6"/>'
+  seta: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  coroa: '<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/><path d="M5 16h14"/>'
 };
 const ic = (nome, tam) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${tam ? ` style="width:${tam}px;height:${tam}px"` : ""}>${ICONES[nome] ?? ICONES.caixa}</svg>`;
 // Troca os <span data-ic="..."> do HTML pelos desenhos
@@ -731,7 +735,7 @@ function criarBancoLocal() {
 
     ouvirJogadores: (m, cb) =>
       ouvir(b => Object.entries(mesa(b, m).jogadores)
-        .map(([id, d]) => ({ id, nome: d.nome, capacidade: d.capacidade, pv: d.pv, pvMax: d.pvMax, creditos: d.creditos, foto: d.foto })), cb),
+        .map(([id, d]) => ({ id, nome: d.nome, capacidade: d.capacidade, pv: d.pv, pvMax: d.pvMax, creditos: d.creditos, foto: d.foto, titulo: d.titulo })), cb),
 
     async registrarJogador(m, id, nome) {
       const b = lerBanco(), js = mesa(b, m).jogadores;
@@ -748,6 +752,11 @@ function criarBancoLocal() {
     async definirFoto(m, id, foto) {
       const b = lerBanco(), j = mesa(b, m).jogadores[id];
       if (j) { j.foto = foto; gravar(b); }
+    },
+
+    async definirTitulo(m, id, titulo) {
+      const b = lerBanco(), j = mesa(b, m).jogadores[id];
+      if (j) { j.titulo = titulo; gravar(b); }
     },
 
     ouvirInventario: (m, id, cb) =>
@@ -1005,6 +1014,10 @@ async function criarBancoFirebase() {
 
     definirFoto: (m, id, foto) =>
       fs.setDoc(ref(m, "jogadores", id), { foto }, { merge: true }),
+
+    // updateDoc troca o título inteiro (setDoc com merge misturaria o antigo com o novo)
+    definirTitulo: (m, id, titulo) =>
+      fs.updateDoc(ref(m, "jogadores", id), { titulo }),
 
     ouvirInventario: (m, id, cb) =>
       fs.onSnapshot(col(m, "jogadores", id, "inventario"),
@@ -1431,6 +1444,10 @@ function renderResumo() {
       <span>${ic("moedas")} ${textoCreditos(jogador.creditos)}</span>
       <span style="display:flex; gap:6px"><button data-creditos title="Dar ou cobrar créditos">±</button><button data-extrato>Extrato</button></span>
     </div>
+    <div class="mini">
+      <span>${ic("coroa")} ${jogador.titulo ? "<b>" + esc(jogador.titulo.nome) + "</b>" : `<span style="color:var(--mutado)">Sem título</span>`}</span>
+      <button data-titulo>${jogador.titulo ? "Trocar" : "Dar título"}</button>
+    </div>
     ${htmlConexoes(jogador.id)}
     ${inv.length ? inv.map(e => `
       <div class="mini">
@@ -1449,6 +1466,7 @@ function renderResumo() {
   }));
   caixa.querySelectorAll("[data-tirar-doc]").forEach(b => b.addEventListener("click", () =>
     banco.removerDocumento(estado.mesaId, jogador.id, b.dataset.tirarDoc)));
+  caixa.querySelector("[data-titulo]")?.addEventListener("click", () => modalDarTitulo(jogador));
   caixa.querySelector("[data-ver-foto]")?.addEventListener("click", () => abrirModal(`
     <h3>${ic("pessoa")} ${esc(jogador.nome)}</h3>
     <img class="foto-grande" src="${jogador.foto}" alt="">
@@ -2022,7 +2040,7 @@ function usarAcervo(codigo) {
   estado.pararMonstros?.();
   estado.pararMonstros = null;
   estado.monstros = []; estado.armas = []; estado.equipamentos = []; estado.documentosAcervo = [];
-  estado.npcs = []; estado.conexoes = {}; estado.receitasAcervo = null;
+  estado.npcs = []; estado.conexoes = {}; estado.receitasAcervo = null; estado.titulosAcervo = [];
   if (estado.acervo) {
     const porNome = lista => lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     const paradas = [
@@ -2031,7 +2049,8 @@ function usarAcervo(codigo) {
       banco.ouvirAcervo(estado.acervo, "equipamentos", l => { estado.equipamentos = porNome(l); renderAcervo(); }),
       banco.ouvirAcervo(estado.acervo, "documentos", l => { estado.documentosAcervo = porNome(l); renderAcervo(); }),
       banco.ouvirAcervo(estado.acervo, "npcs", l => { estado.npcs = porNome(l); sincronizarNpcs(); renderAcervo(); atualizarNpcAberto(); }),
-      banco.ouvirAcervo(estado.acervo, "receitas", l => { estado.receitasAcervo = porNome(l); sincronizarReceitas(); renderAcervo(); })
+      banco.ouvirAcervo(estado.acervo, "receitas", l => { estado.receitasAcervo = porNome(l); sincronizarReceitas(); renderAcervo(); }),
+      banco.ouvirAcervo(estado.acervo, "titulos", l => { estado.titulosAcervo = porNome(l); sincronizarTitulos(); renderAcervo(); })
     ];
     // Conexões desta mesa (só faz sentido na tela do mestre, dentro de uma mesa)
     if (estado.papel === "mestre" && estado.mesaId)
@@ -2059,7 +2078,8 @@ const GAVETAS = [
   { id: "equipamentos", icone: "caixa",   rotulo: "Equipamentos", titulo: "Equipamentos",        novo: "+ Novo equipamento", lista: () => estado.equipamentos },
   { id: "documentos",   icone: "doc",     rotulo: "Arquivos",     titulo: "Armário de arquivos", novo: "+ Novo documento",   lista: () => estado.documentosAcervo },
   { id: "npcs",         icone: "pessoa",  rotulo: "NPCs",         titulo: "NPCs",                novo: "+ Novo NPC",         lista: () => estado.npcs },
-  { id: "receitas",     icone: "martelo", rotulo: "Receitas",     titulo: "Receitas de crafting", novo: "+ Nova receita",    lista: () => estado.receitasAcervo ?? [] }
+  { id: "receitas",     icone: "martelo", rotulo: "Receitas",     titulo: "Receitas de crafting", novo: "+ Nova receita",    lista: () => estado.receitasAcervo ?? [] },
+  { id: "titulos",      icone: "coroa",   rotulo: "Títulos",      titulo: "Títulos",             novo: "+ Novo título",      lista: () => estado.titulosAcervo ?? [] }
 ];
 
 // Linha de resumo que aparece embaixo do nome (só o mestre vê o preço)
@@ -2072,6 +2092,7 @@ function resumoItem(gaveta, it) {
   }
   if (gaveta === "equipamentos") return [kg(it.peso), it.craft && "material de craft", preco].filter(Boolean).join(" · ");
   if (gaveta === "receitas") return textoReceita(it);
+  if (gaveta === "titulos") return textoTitulo(it);
   if (gaveta === "npcs") {
     const m = estado.npcsMesa.find(n => n.id === it.id);
     const quem = m ? estado.jogadores.filter(j => m.conhecem?.[j.id]).map(j => j.nome) : [];
@@ -2081,7 +2102,7 @@ function resumoItem(gaveta, it) {
   return it.pasta || "Sem pasta";
 }
 
-const iconeDe = (gaveta, it) => gaveta === "receitas" ? "martelo" : gaveta === "npcs" ? "pessoa" : gaveta === "bestiario" ? "zumbi" : gaveta === "armas" ? (it.tipo === "fogo" ? "pistola" : "faca") : gaveta === "documentos" ? "doc" : "caixa";
+const iconeDe = (gaveta, it) => gaveta === "titulos" ? "coroa" : gaveta === "receitas" ? "martelo" : gaveta === "npcs" ? "pessoa" : gaveta === "bestiario" ? "zumbi" : gaveta === "armas" ? (it.tipo === "fogo" ? "pistola" : "faca") : gaveta === "documentos" ? "doc" : "caixa";
 
 function htmlGaveta(gaveta) {
   const g = GAVETAS.find(x => x.id === gaveta);
@@ -2155,6 +2176,7 @@ function renderAcervo() {
     if (sub === "bestiario") modalMonstro(it);
     else if (sub === "npcs") modalVerNpc(it.id);
     else if (sub === "receitas") modalReceita(it);
+    else if (sub === "titulos") modalTitulo(it);
     else modalEnviarDoAcervo(sub, it);
   }));
   $("#ac-copiar").addEventListener("click", async () => {
@@ -2175,6 +2197,7 @@ function abrirFormulario(gaveta, item) {
   if (gaveta === "equipamentos") return modalEquipamento(item);
   if (gaveta === "npcs") return modalNpc(item);
   if (gaveta === "receitas") return modalReceita(item);
+  if (gaveta === "titulos") return modalTitulo(item);
   return modalDocumento(item);
 }
 
@@ -2922,6 +2945,7 @@ async function iniciarJogador() {
   mostrarTela("tela-jogador");
   mostrarPainel("mochila");
   ["arquivos", "pessoas", "craft"].forEach(n => marcarSelo(n, false));
+  estado.tituloVisto = undefined;
   $("#j-mesa").textContent = "Mesa " + estado.mesaNome;
   $("#j-nome").textContent = estado.jogadorNome;
   await banco.registrarJogador(estado.mesaId, estado.jogadorId, estado.jogadorNome);
@@ -3010,6 +3034,7 @@ async function iniciarJogador() {
     estado.capacidade = eu?.capacidade || 0;
     estado.jogadores = jogadores;   // para mostrar a vida dos colegas no combate
     $("#j-avatar").innerHTML = htmlAvatar(eu?.foto, 52);
+    renderTitulo(eu);
     renderCarga();
     renderVida(eu);
     renderCarteira();
@@ -3420,6 +3445,144 @@ const profDe = nivel => 2 + Math.floor((nivel - 1) / 4);
 const sinal = n => (n >= 0 ? "+" : "") + n;
 const limitar = (n, min, max) => Math.max(min, Math.min(max, n));
 
+// =====================================================================
+// TÍTULOS — o mestre cria no acervo e entrega 1 por jogador
+// ---------------------------------------------------------------------
+// O título é um BÔNUS que soma: modificadores de atributo, proficiências
+// (testes de resistência, perícias, armas e ferramentas) e observações.
+// O jogador recebe uma CÓPIA em jogadores/{id}.titulo (ele não tem o
+// código do acervo). A calculadora aplica tudo sozinha, com cadeado.
+// =====================================================================
+const copiaTitulo = t => ({ id: t.id, nome: t.nome, mods: t.mods ?? {}, resistencias: t.resistencias ?? [],
+  pericias: t.pericias ?? [], outras: t.outras ?? "", notas: t.notas ?? "" });
+// Para comparar dois títulos sem depender da ordem dos campos
+const chaveTitulo = t => JSON.stringify([t.nome, ATRIBUTOS.map(a => t.mods?.[a] ?? 0), [...(t.resistencias ?? [])].sort(),
+  [...(t.pericias ?? [])].sort(), t.outras ?? "", t.notas ?? ""]);
+const modsDoTitulo = t => ATRIBUTOS.filter(a => t.mods?.[a]).map(a => sinal(t.mods[a]) + " " + a);
+const textoTitulo = t => [modsDoTitulo(t).join(", "),
+  t.resistencias?.length && "resistência: " + t.resistencias.join(", "),
+  t.pericias?.length && t.pericias.join(", "), t.outras, t.notas].filter(Boolean).join(" · ") || "Sem bônus";
+
+function modalTitulo(t) {
+  modalFicha({
+    titulo: t ? "Editar título" : "Novo título",
+    gaveta: "titulos",
+    item: t,
+    semFoto: true,
+    camposHtml: `
+      <label>Nome <input id="tt-nome" maxlength="40" placeholder="ex.: O Sábio" value="${esc(t?.nome ?? "")}"></label>
+      <label>Modificadores de atributo <span style="text-transform:none; letter-spacing:.2px">(ex.: 3 ou -1; vazio = nada)</span></label>
+      <div class="calc-atr" style="margin-top:0">${ATRIBUTOS.map(a => `
+        <div class="calc-cx"><span>${a}</span><input data-tt-mod="${a}" type="text" inputmode="text" placeholder="0" value="${t?.mods?.[a] ? sinal(t.mods[a]) : ""}"></div>`).join("")}</div>
+      <label>Testes de resistência</label>
+      <div class="chips">${ATRIBUTOS.map(a => `<label class="check" style="margin:0"><input type="checkbox" data-tt-res="${a}" ${t?.resistencias?.includes(a) ? "checked" : ""}> ${a}</label>`).join("")}</div>
+      <label>Perícias</label>
+      <div class="grade-2">${PERICIAS.map(([nome]) => `<label class="check" style="margin:2px 0"><input type="checkbox" data-tt-per="${esc(nome)}" ${t?.pericias?.includes(nome) ? "checked" : ""}> ${nome}</label>`).join("")}</div>
+      <label>Armas e ferramentas <input id="tt-outras" maxlength="120" placeholder="ex.: espadas longas, kit de herbalismo" value="${esc(t?.outras ?? "")}"></label>
+      <label>Observações (o jogador vê) <textarea id="tt-notas" maxlength="600" placeholder="ex.: Sabe utilizar todas as magias">${esc(t?.notas ?? "")}</textarea></label>`,
+    lerCampos: caixa => {
+      const nome = valorDe(caixa, "#tt-nome").trim();
+      if (!nome) return "Dê um nome ao título.";
+      const mods = {};
+      for (const a of ATRIBUTOS) {
+        const txt = $(`[data-tt-mod="${a}"]`, caixa).value.trim().replace("−", "-");
+        if (!txt) continue;
+        const n = parseInt(txt, 10);
+        if (!Number.isFinite(n) || Math.abs(n) > 10) return "Modificador de " + a + " inválido (use de -10 a +10).";
+        if (n) mods[a] = n;
+      }
+      return {
+        nome, mods,
+        resistencias: ATRIBUTOS.filter(a => $(`[data-tt-res="${a}"]`, caixa).checked),
+        pericias: PERICIAS.map(([n]) => n).filter(n => $(`[data-tt-per="${n}"]`, caixa).checked),
+        outras: valorDe(caixa, "#tt-outras").trim(),
+        notas: valorDe(caixa, "#tt-notas").trim()
+      };
+    }
+  });
+}
+
+// Se o mestre editar um título no acervo, atualiza quem está com ele
+function sincronizarTitulos() {
+  if (estado.papel !== "mestre" || !estado.mesaId) return;
+  for (const j of estado.jogadores) {
+    if (!j.titulo?.id) continue;
+    const t = (estado.titulosAcervo ?? []).find(x => x.id === j.titulo.id);
+    if (t && chaveTitulo(t) !== chaveTitulo(j.titulo))
+      banco.definirTitulo(estado.mesaId, j.id, copiaTitulo(t)).catch(console.error);
+  }
+}
+
+function modalDarTitulo(j) {
+  const lista = estado.titulosAcervo ?? [];
+  abrirModal(`
+    <h3>${ic("coroa")} Título de ${esc(j.nome)}</h3>
+    <p class="vazio">Um título por jogador. Ele soma ao que o personagem já tem.</p>
+    ${!estado.acervo ? `<p class="vazio">Abra seu acervo na aba Acervo para escolher títulos.</p>`
+      : lista.length ? `<div class="lista">${lista.map(t => `
+        <div class="monstro" data-dar-titulo="${esc(t.id)}">
+          ${htmlFoto(null, "foto", "coroa")}
+          <div class="meio"><div class="nome">${esc(t.nome)}${j.titulo?.id === t.id ? " (atual)" : ""}</div><div class="det">${esc(textoTitulo(t))}</div></div>
+        </div>`).join("")}</div>`
+      : `<p class="vazio">Nenhum título no acervo ainda. Crie em Acervo, gaveta Títulos.</p>`}
+    <div class="acoes">
+      ${j.titulo ? `<button id="dt-tirar" class="perigo">Tirar o título</button>` : ""}
+      <button id="dt-fechar">Fechar</button>
+    </div>`, cx => {
+    cx.querySelectorAll("[data-dar-titulo]").forEach(el => el.addEventListener("click", async () => {
+      const t = lista.find(x => x.id === el.dataset.darTitulo);
+      if (!t) return;
+      try {
+        await banco.definirTitulo(estado.mesaId, j.id, copiaTitulo(t));
+        fecharModal();
+        toast(j.nome + " agora tem o título: " + t.nome);
+      } catch (erro) {
+        console.error(erro);
+        toast("Não deu para salvar. Veja sua conexão.");
+      }
+    }));
+    $("#dt-tirar", cx)?.addEventListener("click", async () => {
+      await banco.definirTitulo(estado.mesaId, j.id, null);
+      fecharModal();
+      toast("Título retirado");
+    });
+    $("#dt-fechar", cx).addEventListener("click", fecharModal);
+  });
+}
+
+// Detalhes do título (o jogador vê ao tocar no título)
+function htmlDetalhesTitulo(t) {
+  const linhas = [
+    modsDoTitulo(t).length && ["Atributos", modsDoTitulo(t).join(", ")],
+    t.resistencias?.length && ["Testes de resistência", t.resistencias.join(", ")],
+    t.pericias?.length && ["Perícias", t.pericias.join(", ")],
+    t.outras && ["Armas e ferramentas", t.outras]
+  ].filter(Boolean);
+  return `${t.notas ? `<p style="white-space:pre-wrap">${esc(t.notas)}</p>` : ""}
+    ${linhas.map(([r, v]) => `<div class="mini"><span class="rotulo-mut">${r}</span><span style="text-align:right">${esc(v)}</span></div>`).join("")}
+    <p class="vazio">A calculadora já soma isso sozinha.</p>`;
+}
+
+// Etiqueta do título embaixo do nome; avisa quando o mestre dá ou troca
+function renderTitulo(eu) {
+  const t = eu?.titulo, b = $("#j-titulo");
+  b.classList.toggle("oculto", !t);
+  if (t) b.innerHTML = ic("coroa") + " " + esc(t.nome);
+  const chave = t ? t.id + "|" + t.nome : "";
+  if (estado.tituloVisto !== undefined && estado.tituloVisto !== chave) {
+    toast(t ? "Novo título: " + t.nome : "Seu título foi retirado");
+    navigator.vibrate?.(200);
+  }
+  estado.tituloVisto = chave;
+}
+$("#j-titulo").addEventListener("click", () => {
+  const t = estado.jogadores.find(j => j.id === estado.jogadorId)?.titulo;
+  if (!t) return;
+  abrirModal(`<h3>${ic("coroa")} ${esc(t.nome)}</h3>${htmlDetalhesTitulo(t)}
+    <div class="acoes"><button id="tj-fechar">Fechar</button></div>`,
+    cx => $("#tj-fechar", cx).addEventListener("click", fecharModal));
+});
+
 function abrirCalculadora() {
   const chave = "rpg-calc-" + (estado.papel || "jogador");
   let salvo = null;
@@ -3434,16 +3597,23 @@ function abrirCalculadora() {
   };
   const salvar = () => { try { localStorage.setItem(chave, JSON.stringify(c)); } catch {} };
   const ehJogador = estado.papel === "jogador";
+  // Título dado pelo mestre: soma nos atributos e dá proficiências (com cadeado)
+  const t = ehJogador ? estado.jogadores.find(j => j.id === estado.jogadorId)?.titulo ?? null : null;
+  const bonus = a => t?.mods?.[a] ?? 0;
+  const resT = a => !!t?.resistencias?.includes(a);
+  const perT = nome => !!t?.pericias?.includes(nome);
+  const valor = a => limitar(c.atr[a] + bonus(a), 1, 30);
 
   abrirModal(`
     <h3>${ic("calc")} Calculadora</h3>
     <div style="color:var(--mutado); font-size:.9rem">Regras do D&D 5e. Os números ficam salvos neste aparelho.</div>
+    ${t ? `<div class="aviso" style="margin-top:10px">${ic("coroa")} Título: <b>${esc(t.nome)}</b>. Os bônus em ferrugem e o que tem cadeado vêm do título.${t.outras ? "<br>Armas e ferramentas: " + esc(t.outras) : ""}${t.notas ? "<br>" + esc(t.notas) : ""}</div>` : ""}
     <div class="carga-linha" style="margin-top:12px">
       <label class="cap">Nível <input id="cl-nivel" type="text" inputmode="numeric" value="${c.nivel}"></label>
       <span>Proficiência <b id="cl-prof"></b></span>
     </div>
     <div class="calc-atr">${ATRIBUTOS.map(a => `
-      <div class="calc-cx"><span>${a}</span><input data-atr="${a}" type="text" inputmode="numeric" value="${c.atr[a]}"><b id="cl-m-${a}"></b></div>`).join("")}
+      <div class="calc-cx"><span>${a}</span><input data-atr="${a}" type="text" inputmode="numeric" value="${c.atr[a]}">${bonus(a) ? `<small class="calc-bonus">${sinal(bonus(a))}</small>` : ""}<b id="cl-m-${a}"></b></div>`).join("")}
     </div>
     <div class="calc-atr">
       <div class="calc-cx"><span>Iniciativa</span><b id="cl-ini"></b></div>
@@ -3455,26 +3625,26 @@ function abrirCalculadora() {
     <div class="carga-linha"><span>Carga máxima <span style="color:var(--mutado)">(FOR × 7,5 kg)</span></span><b id="cl-carga"></b></div>
     ${ehJogador ? `<button id="cl-usar" class="primario" style="margin-top:8px">Usar como limite da mochila</button>` : ""}
     <h3 style="margin-top:16px; font-size:1.05rem">Testes de resistência</h3>
-    ${ATRIBUTOS.map(a => `<label class="calc-ln"><input type="checkbox" data-tr="${a}" ${c.tr.includes(a) ? "checked" : ""}> ${a}<b id="cl-t-${a}"></b></label>`).join("")}
+    ${ATRIBUTOS.map(a => `<label class="calc-ln"><input type="checkbox" data-tr="${a}" ${c.tr.includes(a) || resT(a) ? "checked" : ""} ${resT(a) ? "disabled" : ""}> ${a}${resT(a) ? " " + ic("cadeado") : ""}<b id="cl-t-${a}"></b></label>`).join("")}
     <h3 style="margin-top:16px; font-size:1.05rem">Perícias <span style="color:var(--mutado); font-size:.85rem">(marque as treinadas)</span></h3>
-    ${PERICIAS.map(([nome, a], i) => `<label class="calc-ln"><input type="checkbox" data-per="${i}" ${c.per.includes(nome) ? "checked" : ""}>
-      ${nome} <small>${a}</small><b id="cl-p-${i}"></b></label>`).join("")}
+    ${PERICIAS.map(([nome, a], i) => `<label class="calc-ln"><input type="checkbox" data-per="${i}" ${c.per.includes(nome) || perT(nome) ? "checked" : ""} ${perT(nome) ? "disabled" : ""}>
+      ${nome} <small>${a}</small>${perT(nome) ? ic("cadeado") : ""}<b id="cl-p-${i}"></b></label>`).join("")}
     <div class="acoes"><button id="cl-fechar">Fechar</button></div>`, caixa => {
 
     const calcular = () => {
-      const prof = profDe(c.nivel), m = a => modDe(c.atr[a]);
-      const treinada = nome => c.per.includes(nome);
+      const prof = profDe(c.nivel), m = a => modDe(valor(a));
+      const treinada = nome => c.per.includes(nome) || perT(nome);
       $("#cl-prof", caixa).textContent = sinal(prof);
       ATRIBUTOS.forEach(a => {
         $("#cl-m-" + a, caixa).textContent = sinal(m(a));
-        $("#cl-t-" + a, caixa).textContent = sinal(m(a) + (c.tr.includes(a) ? prof : 0));
+        $("#cl-t-" + a, caixa).textContent = sinal(m(a) + (c.tr.includes(a) || resT(a) ? prof : 0));
       });
       PERICIAS.forEach(([nome, a], i) => { $("#cl-p-" + i, caixa).textContent = sinal(m(a) + (treinada(nome) ? prof : 0)); });
       $("#cl-ini", caixa).textContent = sinal(m("DES"));
       $("#cl-ca", caixa).textContent = 10 + m("DES");
       $("#cl-pp", caixa).textContent = 10 + m("SAB") + (treinada("Percepção") ? prof : 0);
       $("#cl-cd", caixa).textContent = 8 + prof + m(c.conj);
-      $("#cl-carga", caixa).textContent = kg(c.atr.FOR * KG_POR_FOR);
+      $("#cl-carga", caixa).textContent = kg(valor("FOR") * KG_POR_FOR);
       salvar();
     };
 
@@ -3490,16 +3660,16 @@ function abrirCalculadora() {
       calcular();
     }));
     caixa.querySelectorAll("[data-tr]").forEach(chk => chk.addEventListener("change", () => {
-      c.tr = ATRIBUTOS.filter(a => $(`[data-tr="${a}"]`, caixa).checked);
+      c.tr = ATRIBUTOS.filter(a => { const k = $(`[data-tr="${a}"]`, caixa); return k.disabled ? c.tr.includes(a) : k.checked; });
       calcular();
     }));
     caixa.querySelectorAll("[data-per]").forEach(chk => chk.addEventListener("change", () => {
-      c.per = PERICIAS.filter((_, i) => $(`[data-per="${i}"]`, caixa).checked).map(([nome]) => nome);
+      c.per = PERICIAS.filter(([nome], i) => { const k = $(`[data-per="${i}"]`, caixa); return k.disabled ? c.per.includes(nome) : k.checked; }).map(([nome]) => nome);
       calcular();
     }));
     $("#cl-conj", caixa).addEventListener("change", e => { c.conj = e.target.value; calcular(); });
     $("#cl-usar", caixa)?.addEventListener("click", async () => {
-      const limite = c.atr.FOR * KG_POR_FOR;
+      const limite = valor("FOR") * KG_POR_FOR;
       try {
         await banco.definirCapacidade(estado.mesaId, estado.jogadorId, limite);
         toast("Limite da mochila: " + kg(limite));
@@ -3523,7 +3693,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-14-npc-combate";
+const VERSAO_APP = "2026-12-14-titulos";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
