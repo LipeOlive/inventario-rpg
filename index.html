@@ -873,6 +873,10 @@ function criarBancoLocal() {
       const b = lerBanco(), n = mesa(b, m).npcs?.[id];
       if (n) { n.estado = est; gravar(b); }
     },
+    async removerNpcMesa(m, id) {
+      const b = lerBanco(), ms = mesa(b, m);
+      if (ms.npcs?.[id]) { delete ms.npcs[id]; gravar(b); }
+    },
     async esquecerNpc(m, id, jog) {
       const b = lerBanco(), n = mesa(b, m).npcs?.[id];
       if (n) { delete n.conhecem?.[jog]; delete n.aviso?.[jog]; gravar(b); }
@@ -1099,6 +1103,7 @@ async function criarBancoFirebase() {
     atualizarNpcMesa: (m, id, dados) => fs.updateDoc(ref(m, "npcs", id), dados),
     mudarEstadoNpc: (m, id, est) => fs.updateDoc(ref(m, "npcs", id), { estado: est }),
     definirEstadoNpc: (m, id, dados, est) => fs.setDoc(ref(m, "npcs", id), { ...dados, estado: est }, { merge: true }),
+    removerNpcMesa: (m, id) => fs.deleteDoc(ref(m, "npcs", id)),
     // FieldPath("conhecem", jog) = o campo "jog" dentro do mapa "conhecem"
     esquecerNpc: (m, id, jog) => fs.updateDoc(ref(m, "npcs", id),
       new fs.FieldPath("conhecem", jog), fs.deleteField(), new fs.FieldPath("aviso", jog), fs.deleteField()),
@@ -2108,7 +2113,8 @@ function htmlGaveta(gaveta) {
   const g = GAVETAS.find(x => x.id === gaveta);
   const lista = g.lista();
   const topo = `<div class="titulo-linha"><h2>${g.titulo}</h2><button id="bt-novo-ac" class="primario pequeno">${g.novo}</button></div>`;
-  if (!lista.length) return topo + `<p class="vazio">Nada aqui ainda. Toque em “${g.novo}” para criar.</p>`;
+  const extra = gaveta === "npcs" ? htmlNpcsSobrando() : "";
+  if (!lista.length) return topo + `<p class="vazio">Nada aqui ainda. Toque em “${g.novo}” para criar.</p>` + extra;
   if (gaveta === "documentos") {
     // Documentos agrupados por pasta (uma pasta por campanha)
     const pastas = [...new Set(lista.map(d => d.pasta || "Sem pasta"))].sort((a, b) => a.localeCompare(b, "pt-BR"));
@@ -2127,7 +2133,23 @@ function htmlGaveta(gaveta) {
         <div class="nome">${esc(it.nome)}</div>
         <div class="det">${esc(resumoItem(gaveta, it))}</div>
       </div>
-    </div>`).join("")}</div>`;
+    </div>`).join("")}</div>` + extra;
+}
+
+// NPCs que ainda estão na mesa, mas não existem mais no acervo
+function htmlNpcsSobrando() {
+  if (estado.papel !== "mestre" || !estado.mesaId) return "";
+  const sobrando = estado.npcsMesa.filter(m => !estado.npcs.some(n => n.id === m.id));
+  if (!sobrando.length) return "";
+  return `
+    <h3 class="pasta">${ic("pessoas")} Só nesta mesa</h3>
+    <p class="vazio" style="margin-top:0">Apagados do acervo, mas os jogadores ainda veem. Retire para sumir da tela deles.</p>
+    <div class="lista">${sobrando.map(n => `
+      <div class="monstro">
+        ${htmlFoto(n.foto, "foto", "pessoa")}
+        <div class="meio"><div class="nome">${esc(n.nome)}</div><div class="det">${esc(n.funcao || "")}</div></div>
+        <button data-retirar-npc="${esc(n.id)}">Retirar</button>
+      </div>`).join("")}</div>`;
 }
 
 function renderAcervo() {
@@ -2178,6 +2200,19 @@ function renderAcervo() {
     else if (sub === "receitas") modalReceita(it);
     else if (sub === "titulos") modalTitulo(it);
     else modalEnviarDoAcervo(sub, it);
+  }));
+  // Retirar NPC que sobrou na mesa (pede dois toques)
+  caixa.querySelectorAll("[data-retirar-npc]").forEach(b => b.addEventListener("click", async () => {
+    if (!b.dataset.confirmado) { b.dataset.confirmado = "1"; b.textContent = "Confirmar?"; return; }
+    b.disabled = true;
+    try {
+      await banco.removerNpcMesa(estado.mesaId, b.dataset.retirarNpc);
+      toast("Retirado da mesa");
+    } catch (erro) {
+      console.error(erro);
+      b.disabled = false;
+      toast("Não deu para retirar. Veja sua conexão.");
+    }
   }));
   $("#ac-copiar").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(estado.acervo); toast("Código copiado"); }
@@ -2246,6 +2281,8 @@ function modalFicha({ titulo, gaveta, item, camposHtml, lerCampos, aoAbrir, lado
     $("#fx-apagar", caixa)?.addEventListener("click", async e => {
       if (!confirmando) { confirmando = true; e.target.textContent = "Toque de novo para apagar"; return; }
       await banco.apagarDoAcervo(estado.acervo, gaveta, item.id);
+      if (gaveta === "npcs" && estado.mesaId && estado.npcsMesa.some(n => n.id === item.id))
+        await banco.removerNpcMesa(estado.mesaId, item.id);
       toast("Apagado do acervo");
       fecharModal();
     });
@@ -3693,7 +3730,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-14-titulos";
+const VERSAO_APP = "2026-12-14-npc-apagar";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
