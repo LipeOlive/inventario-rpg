@@ -22,218 +22,324 @@
       do script, lá embaixo.
   =====================================================================
 -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600&family=Teko:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-  /* Variáveis de cor: mudando aqui, muda o app inteiro. */
+  /* =================================================================
+     TEMA "SOBREVIVENTE" (ferrugem e osso)
+     Um tema é só esta lista de variáveis. Para criar outro tema,
+     basta outra lista com os mesmos nomes.
+     ================================================================= */
   :root {
-    --fundo: #14171c;
-    --card: #1e232b;
-    --card-2: #262c36;
-    --borda: #323a46;
-    --texto: #ebe8e2;
-    --mutado: #9aa3ad;
-    --destaque: #e0a43a;   /* âmbar, cor principal */
-    --perigo: #e05a4f;
-    --ok: #6bbf6b;
-    --raio: 14px;
+    --fundo: #12110c;          /* chão da tela */
+    --card: #262519;           /* painéis de metal */
+    --card-2: #1b1a12;         /* casas e campos (mais fundo que o painel) */
+    --borda: #4b4733;
+    --texto: #e8dfc6;
+    --mutado: #a59c80;
+    --titulo: #d9cba3;
+    --destaque: #b04a32;       /* ferrugem: botões principais, seleção */
+    --destaque-texto: #df7a5f; /* ferrugem clara, para LETRAS (contraste) */
+    --sobre-destaque: #f4ead8; /* letra em cima da ferrugem */
+    --perigo: #c4483a;
+    --perigo-escuro: #8a2a22;  /* inimigos */
+    --perigo-texto: #e6a08f;
+    --ok: #d6c9a8;             /* vida: cor de osso */
+    --monitor: #e6dcc0;
+    --raio: 6px;
+    --fonte-titulo: "Teko", "Oswald", system-ui, sans-serif;
+    --fonte: "Oswald", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --filtro-foto: sepia(.35) saturate(.8) contrast(1.05) brightness(.92);
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--fundo); color: var(--texto); }
+  html, body { margin: 0; background: #0c0b08; color: var(--texto); }
   body {
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    font-size: 16px; line-height: 1.4;
+    font-family: var(--fonte); font-size: 16px; line-height: 1.4; letter-spacing: .2px;
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;   /* sem zoom no toque duplo */
+    min-height: 100vh;
+    background-color: var(--fundo);
+    /* textura: manchas + riscos finos (desenhados com CSS, sem imagem) */
+    background-image:
+      radial-gradient(ellipse at 15% 0%, rgba(130,118,60,.16), transparent 50%),
+      radial-gradient(ellipse at 90% 85%, rgba(110,70,30,.16), transparent 45%),
+      repeating-linear-gradient(115deg, rgba(255,255,255,.018) 0 1px, transparent 1px 9px);
   }
-  main { max-width: 560px; margin: 0 auto; padding: 16px 16px 80px; }
-  h1 { font-size: 2rem; margin: 32px 0 8px; letter-spacing: -0.5px; }
-  h1 span { color: var(--destaque); margin-left: 8px; }
-  h2 { font-size: 1.05rem; margin: 24px 0 10px; color: var(--mutado); text-transform: uppercase; letter-spacing: 1px; }
+  main { max-width: 560px; margin: 0 auto; padding: 14px 14px 100px; }
+  h1 { font-family: var(--fonte-titulo); font-weight: 500; font-size: 3.4rem; line-height: .9; margin: 40px 0 14px; letter-spacing: 2px; text-transform: uppercase; color: var(--titulo); }
+  h1 span { color: var(--destaque-texto); margin-left: 10px; }
+  h2 { font-family: var(--fonte-titulo); font-weight: 500; font-size: 1.5rem; line-height: 1; margin: 22px 0 10px; color: var(--titulo); text-transform: uppercase; letter-spacing: 2px; display: flex; align-items: center; gap: 8px; }
+  h3 { font-family: var(--fonte-titulo); font-weight: 500; letter-spacing: 1px; }
   .oculto { display: none !important; }
+  .ico { width: 1.15em; height: 1.15em; vertical-align: -.2em; flex-shrink: 0; }
 
-  label { display: block; margin: 14px 0; color: var(--mutado); font-size: .9rem; }
+  label { display: block; margin: 14px 0; color: var(--mutado); font-size: .82rem; text-transform: uppercase; letter-spacing: 1px; }
   input, select, textarea {
-    display: block; width: 100%; margin-top: 6px; padding: 12px;
-    background: var(--card); color: var(--texto);
-    border: 1px solid var(--borda); border-radius: 10px; font: inherit;
+    display: block; width: 100%; margin-top: 6px; padding: 11px 12px;
+    background: var(--card-2); color: var(--texto);
+    border: 1px solid var(--borda); border-radius: 4px; font: inherit;
     font-size: 16px;   /* menor que 16px faz o iPhone dar zoom ao tocar no campo */
+    text-transform: none; letter-spacing: .2px;
+    box-shadow: inset 0 2px 6px rgba(0,0,0,.45);
   }
   input:focus, select:focus, textarea:focus { outline: 2px solid var(--destaque); border-color: transparent; }
+  input::placeholder, textarea::placeholder { color: #7d765f; }
   textarea { resize: vertical; min-height: 64px; }
 
   button {
-    font: inherit; cursor: pointer; border: 1px solid var(--borda);
-    background: var(--card-2); color: var(--texto);
-    padding: 12px 16px; border-radius: 10px;
+    font: inherit; cursor: pointer; border: 2px solid var(--borda);
+    background: var(--card); color: var(--texto);
+    padding: 11px 16px; border-radius: 4px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06);
   }
+  button:active { transform: translateY(1px); }
   button:disabled { opacity: .4; cursor: default; }
-  button.primario { background: var(--destaque); color: #1a1408; border-color: transparent; font-weight: 700; width: 100%; }
-  button.primario.pequeno { width: auto; padding: 8px 14px; }
-  button.perigo { background: transparent; color: var(--perigo); border-color: var(--perigo); }
+  button.primario {
+    background: var(--destaque); color: var(--sobre-destaque); border-color: transparent;
+    font-family: var(--fonte-titulo); font-weight: 500; font-size: 1.35rem; line-height: 1;
+    padding: 12px 16px 9px; letter-spacing: 2px; text-transform: uppercase; width: 100%;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 2px 0 rgba(0,0,0,.35);
+  }
+  button.primario.pequeno { width: auto; padding: 9px 14px 6px; font-size: 1.15rem; }
+  button.perigo { background: transparent; color: var(--perigo-texto); border-color: #a8392c; }
+  .bt-ic { width: 44px; height: 44px; padding: 0; flex-shrink: 0; }
+  .bt-ic .ico { width: 22px; height: 22px; }
 
-  .aviso { background: #2b2414; border: 1px solid #5a4620; color: #f0d9a8; padding: 12px; border-radius: 10px; font-size: .9rem; }
+  .aviso { background: #2a2414; border: 1px solid #5a4a26; color: #e8d7ae; padding: 12px; border-radius: 4px; font-size: .9rem; }
 
   .papeis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
-  .papel { padding: 18px 8px; font-size: 1.05rem; }
-  .papel.ativo { border-color: var(--destaque); background: #2b2414; color: var(--destaque); }
+  .papel { padding: 16px 8px 12px; flex-direction: column; gap: 6px; font-family: var(--fonte-titulo); font-size: 1.5rem; line-height: 1; letter-spacing: 2px; text-transform: uppercase; }
+  .papel .ico { width: 30px; height: 30px; }
+  .papel.ativo { border-color: var(--destaque); background: #2e1a12; color: var(--destaque-texto); }
 
-  .topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0 8px; border-bottom: 1px solid var(--borda); }
-  .topo small { display: block; color: var(--mutado); font-size: .8rem; }
-  .topo strong { font-size: 1.25rem; }
-  .titulo-linha { display: flex; justify-content: space-between; align-items: center; }
+  .topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0 10px; }
+  .topo > div:first-child { min-width: 0; }
+  .topo small { display: block; color: var(--mutado); font-size: .72rem; text-transform: uppercase; letter-spacing: 1px; }
+  .topo strong { display: block; font-family: var(--fonte-titulo); font-weight: 500; font-size: 2.2rem; line-height: .9; letter-spacing: 2px; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .titulo-linha { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .titulo-linha h2 { margin-bottom: 10px; }
 
-  .card { background: var(--card); border: 1px solid var(--borda); border-radius: var(--raio); padding: 14px; }
+  /* Painel de metal com parafusos nos cantos */
+  .card {
+    position: relative; background: var(--card); border: 2px solid var(--borda); border-radius: var(--raio); padding: 14px;
+    box-shadow: inset 0 0 0 1px #12110c, inset 0 1px 0 rgba(255,255,255,.06), 0 2px 0 rgba(0,0,0,.3);
+  }
+  .card::before, .card::after { content: ""; position: absolute; top: 5px; width: 5px; height: 5px; border-radius: 50%; background: #7a7253; box-shadow: 0 0 0 1px #0c0b08; }
+  .card::before { left: 5px; }
+  .card::after { right: 5px; }
+  .titulo-card { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 10px; padding: 0 6px; font-family: var(--fonte-titulo); font-size: 1.35rem; line-height: 1; letter-spacing: 2px; text-transform: uppercase; color: var(--titulo); }
+  .titulo-card > span:first-child { display: flex; align-items: center; gap: 6px; }
+  .rotulo-mut { font-family: var(--fonte); font-size: .72rem; line-height: 1.2; letter-spacing: 1px; text-transform: uppercase; color: var(--mutado); }
   .vazio { color: var(--mutado); font-size: .95rem; padding: 8px 0; }
 
-  /* Chips de jogadores (mestre) */
+  /* Chips (jogadores do mestre, gavetas do acervo) */
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-  .chip { padding: 8px 14px; border-radius: 999px; }
-  .chip.ativo { border-color: var(--destaque); color: var(--destaque); background: #2b2414; }
+  .chip { padding: 8px 12px; font-size: .9rem; text-transform: uppercase; letter-spacing: 1px; }
+  .chip.ativo { border-color: var(--destaque); color: var(--destaque-texto); background: #2e1a12; }
 
-  /* Grade do catálogo (mestre) */
+  /* Grade de cartões (documentos, NPCs) */
   .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
-  .item-card { padding: 0; overflow: hidden; text-align: left; display: flex; flex-direction: column; }
+  .item-card { padding: 0; overflow: hidden; text-align: left; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; }
   .item-card .foto { width: 100%; aspect-ratio: 1; }
   .item-card .info { padding: 8px 10px 10px; }
-  .item-card .nome { font-weight: 600; }
-  .item-card .peso { color: var(--mutado); font-size: .85rem; }
+  .item-card .nome { font-weight: 500; }
+  .item-card .peso { color: var(--mutado); font-size: .85rem; display: flex; align-items: center; gap: 4px; }
 
-  .foto { background: var(--card-2) center / cover no-repeat; display: flex; align-items: center; justify-content: center; font-size: 2rem; }
+  /* Fotos: um filtro do tema deixa fotos diferentes com a mesma cara */
+  .foto { background: var(--card-2) center / cover no-repeat; display: flex; align-items: center; justify-content: center; color: var(--titulo); filter: var(--filtro-foto); }
+  .foto .ico { width: 42%; height: 42%; max-width: 56px; max-height: 56px; opacity: .85; }
 
-  /* Lista da mochila */
+  /* Mochila em grade (a regra continua sendo peso; a grade é só visual) */
+  .mochila-grade { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .slot { position: relative; height: 76px; padding: 0; background: var(--card-2); border: 1px solid var(--borda); border-radius: 4px; color: var(--titulo); box-shadow: inset 0 2px 8px rgba(0,0,0,.55); overflow: hidden; }
+  .slot.largo { grid-column: span 2; }
+  .slot .foto-slot { position: absolute; inset: 0; background: center / cover no-repeat; filter: var(--filtro-foto); }
+  .slot .ico { width: 30px; height: 30px; margin-top: 10px; }
+  .slot .nm { position: absolute; left: 5px; right: 5px; top: 4px; font-size: .68rem; line-height: 1.15; text-align: left; color: var(--mutado); text-transform: uppercase; letter-spacing: .5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .slot .qt { position: absolute; right: 5px; bottom: 1px; font-family: var(--fonte-titulo); font-size: 1.3rem; line-height: 1; color: var(--texto); text-shadow: 0 1px 2px #000, 0 0 4px #000; }
+  .slot.sel { border: 2px solid var(--destaque); }
+  .slot-vazio { height: 76px; border: 1px dashed #3a3726; border-radius: 4px; background: rgba(0,0,0,.18); }
+  .detalhe { margin-top: 10px; display: flex; gap: 10px; align-items: center; background: var(--card-2); border: 1px solid var(--borda); border-radius: 4px; padding: 8px; }
+  .detalhe .mini-foto { width: 56px; height: 56px; border-radius: 4px; flex-shrink: 0; cursor: pointer; }
+  .detalhe .meio { flex: 1; min-width: 0; }
+  .detalhe .nome { font-family: var(--fonte-titulo); font-size: 1.45rem; line-height: 1; letter-spacing: 1px; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .detalhe .det { color: var(--mutado); font-size: .82rem; }
+  .detalhe .bts { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+  .detalhe .bts button { padding: 8px 12px; }
+  .detalhe .bts button.primario { padding: 9px 12px 6px; }
+
+  /* Lista antiga e linhas de resumo */
   .lista { display: flex; flex-direction: column; gap: 8px; }
-  .linha-item { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--borda); border-radius: var(--raio); padding: 8px; }
-  .linha-item .foto { width: 60px; height: 60px; border-radius: 10px; flex-shrink: 0; font-size: 1.6rem; cursor: pointer; }
-  .linha-item .meio { flex: 1; min-width: 0; }
-  .linha-item .nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .linha-item .det { color: var(--mutado); font-size: .85rem; }
-  .linha-item button { padding: 8px 14px; font-size: 1.1rem; }
-
-  /* Resumo compacto no mestre */
-  .mini { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-top: 1px solid var(--borda); }
+  .mini { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid #3a3726; }
   .mini:first-of-type { border-top: 0; }
+  .mini > span:first-child { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .mini button { padding: 4px 12px; }
 
-  /* Barra de carga */
+  /* Barras (carga e vida) */
   .carga-linha { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-  .carga-linha strong { font-size: 1.4rem; }
-  .barra { height: 12px; background: var(--card-2); border-radius: 999px; overflow: hidden; margin: 10px 0; }
+  .carga-linha strong { font-family: var(--fonte-titulo); font-weight: 500; font-size: 1.8rem; line-height: 1; }
+  .barra { height: 8px; background: #3a3726; border-radius: 2px; overflow: hidden; margin: 8px 0; }
   .barra > div { height: 100%; width: 0; background: var(--ok); transition: width .3s, background .3s; }
   .barra > div.alerta { background: var(--destaque); }
   .barra > div.excesso { background: var(--perigo); }
-  .status-ok { color: var(--ok); } .status-alerta { color: var(--destaque); } .status-excesso { color: var(--perigo); font-weight: 700; }
+  .barra.inim > div { background: #a8392c; }
+  .status-ok { color: var(--ok); } .status-alerta { color: var(--destaque-texto); } .status-excesso { color: var(--perigo-texto); font-weight: 600; }
   .cap { display: flex; align-items: center; gap: 6px; margin: 0; }
-  .cap input { width: 80px; margin: 0; padding: 6px 8px; text-align: right; }
+  .cap input { width: 64px; margin: 0; padding: 6px 8px; text-align: right; }
+
+  /* Monitor cardíaco (vida do jogador) */
+  .monitor { display: flex; gap: 10px; align-items: stretch; }
+  .monitor .tela { flex: 1; height: 56px; position: relative; overflow: hidden; border: 1px solid #3d3a2a; border-radius: 4px;
+    background-color: #100f0a;
+    background-image: repeating-linear-gradient(0deg, rgba(230,220,192,.07) 0 1px, transparent 1px 10px), repeating-linear-gradient(90deg, rgba(230,220,192,.07) 0 1px, transparent 1px 10px); }
+  .monitor svg { width: 200%; height: 100%; display: block; animation: ecg 2.4s linear infinite; }
+  .monitor polyline { fill: none; stroke: var(--monitor); stroke-width: 1.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .monitor .reta { display: none; }
+  .monitor.alerta svg { animation-duration: 1.5s; } .monitor.alerta polyline { stroke: var(--destaque-texto); }
+  .monitor.excesso svg { animation-duration: .9s; } .monitor.excesso polyline { stroke: #e0574a; }
+  .monitor.parado svg { animation: none; } .monitor.parado .pulso { display: none; } .monitor.parado .reta { display: inline; }
+  @keyframes ecg { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+  @media (prefers-reduced-motion: reduce) { .monitor svg { animation: none; } }
+  .monitor .numeros { display: flex; flex-direction: column; justify-content: center; align-items: flex-end; min-width: 92px; }
+  .pv-num { font-family: var(--fonte-titulo); font-size: 2.6rem; line-height: .85; }
+  .pv-num small { font-size: .62em; color: var(--mutado); }
+  .pill { font-family: var(--fonte-titulo); font-size: 1.05rem; line-height: 1; letter-spacing: 2px; border-radius: 3px; padding: 3px 8px 0; background: var(--ok); color: #17150e; text-transform: uppercase; }
+  .pill.alerta { background: var(--destaque); color: var(--sobre-destaque); }
+  .pill.excesso { background: #a8392c; color: #fbe9e4; }
+  .dupla { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 10px; }
+  .dupla .card { padding: 12px 10px; }
+  .dupla .titulo-card { font-size: 1.2rem; padding: 0 4px; }
+  .bts-mini { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 8px; }
+  .bts-mini button { padding: 0; height: 42px; }
+  .bts-mini .ico { width: 20px; height: 20px; }
+
+  /* Barra de navegação do jogador */
+  .nav-baixo { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; max-width: 560px; margin: 0 auto;
+    background: #1b1a12; border-top: 2px solid var(--borda); padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -6px 18px rgba(0,0,0,.45); }
+  .nav-baixo button { flex: 1; flex-direction: column; gap: 2px; position: relative; background: none; border: 0; border-radius: 0; box-shadow: none;
+    color: var(--mutado); font-size: .72rem; letter-spacing: 1px; text-transform: uppercase; padding: 9px 0 8px; }
+  .nav-baixo button .ico { width: 22px; height: 22px; }
+  .nav-baixo button.ativo { color: var(--destaque-texto); }
+  .selo { position: absolute; top: 5px; left: calc(50% + 7px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+    background: var(--destaque); color: var(--sobre-destaque); font-style: normal; font-size: .7rem; line-height: 16px; letter-spacing: 0; }
+  .selo:empty { min-width: 10px; width: 10px; height: 10px; padding: 0; }
 
   /* Janela modal */
-  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
-  .modal-caixa { background: var(--fundo); border: 1px solid var(--borda); border-radius: 18px 18px 0 0; width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; padding: 18px 16px 28px; }
-  @media (min-width: 600px) { .modal { align-items: center; } .modal-caixa { border-radius: 18px; } }
-  .modal-caixa h3 { margin: 0 0 4px; font-size: 1.3rem; }
-  .modal-caixa .foto-grande { width: 100%; max-height: 50vh; object-fit: contain; border-radius: 12px; background: var(--card); margin: 8px 0; }
+  .modal { position: fixed; inset: 0; background: rgba(5,5,3,.75); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
+  .modal-caixa { position: relative; background: #1e1d15; border: 2px solid var(--borda); border-bottom: 0; border-radius: 8px 8px 0 0; width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; padding: 18px 16px 28px; box-shadow: 0 -8px 30px rgba(0,0,0,.5); }
+  @media (min-width: 600px) { .modal { align-items: center; } .modal-caixa { border-radius: 8px; border-bottom: 2px solid var(--borda); } }
+  .modal-caixa h3 { margin: 0 0 4px; font-size: 1.9rem; line-height: 1; text-transform: uppercase; color: var(--titulo); display: flex; align-items: center; gap: 8px; }
+  .modal-caixa .foto-grande { width: 100%; max-height: 50vh; object-fit: contain; border-radius: 4px; background: var(--card-2); margin: 8px 0; filter: var(--filtro-foto); }
   .acoes { display: grid; gap: 10px; margin-top: 16px; }
   .stepper { display: flex; align-items: center; gap: 12px; margin: 14px 0; }
   .stepper button { width: 48px; font-size: 1.3rem; }
-  .stepper output { font-size: 1.4rem; font-weight: 700; min-width: 32px; text-align: center; }
-  .previa { width: 120px; height: 120px; border-radius: 12px; margin-top: 8px; }
-  .check { display: flex; align-items: center; gap: 10px; color: var(--texto); }
-  .check input { width: auto; margin: 0; }
+  .stepper output { font-family: var(--fonte-titulo); font-size: 2rem; line-height: 1; min-width: 32px; text-align: center; }
+  .previa { width: 120px; height: 120px; border-radius: 4px; margin-top: 8px; }
+  .check { display: flex; align-items: center; gap: 10px; color: var(--texto); text-transform: none; letter-spacing: .2px; font-size: 1rem; }
+  .check input { width: auto; margin: 0; box-shadow: none; accent-color: var(--destaque); }
 
   .toast {
-    position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 120px);
-    background: var(--destaque); color: #1a1408; font-weight: 700;
-    padding: 12px 18px; border-radius: 12px; max-width: 90vw; text-align: center;
-    transition: transform .3s; z-index: 20; box-shadow: 0 6px 24px rgba(0,0,0,.4);
+    position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translate(-50%, 200px);
+    background: var(--destaque); color: var(--sobre-destaque); font-weight: 500;
+    padding: 12px 18px; border-radius: 4px; max-width: 90vw; text-align: center;
+    transition: transform .3s; z-index: 20; box-shadow: 0 6px 24px rgba(0,0,0,.5);
   }
   .toast.visivel { transform: translate(-50%, 0); }
 
   /* Mesas recentes (tela de entrada) e link de convite */
   .recentes { display: flex; flex-direction: column; gap: 8px; }
-  .recente { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--borda); border-radius: var(--raio); padding: 10px 12px; cursor: pointer; }
-  .recente .ic { font-size: 1.4rem; }
+  .recente { display: flex; align-items: center; gap: 10px; background: var(--card); border: 2px solid var(--borda); border-radius: var(--raio); padding: 10px 12px; cursor: pointer; }
+  .recente .ic { color: var(--titulo); display: flex; }
+  .recente .ic .ico { width: 24px; height: 24px; }
   .recente .meio { flex: 1; min-width: 0; }
-  .recente .nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .recente .nome { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .recente .det { color: var(--mutado); font-size: .85rem; }
-  .recente .tirar { padding: 6px 10px; background: transparent; border-color: transparent; color: var(--mutado); }
-  .divisor { color: var(--mutado); font-size: .85rem; text-align: center; margin: 18px 0 0; }
+  .recente .tirar, .linha-setup .tirar { padding: 6px 10px; background: transparent; border-color: transparent; color: var(--mutado); box-shadow: none; }
+  .divisor { color: var(--mutado); font-size: .82rem; text-align: center; margin: 18px 0 0; text-transform: uppercase; letter-spacing: 1px; }
+
   /* Combate */
   .pv-bt { padding: 6px 10px; }
-  .combate { margin-top: 16px; border-color: #5a4620; }
+  .combate { margin-top: 12px; border-color: #5c3a22; }
   .combate-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .combate-topo strong { font-size: 1.1rem; }
+  .combate-topo strong { font-family: var(--fonte-titulo); font-weight: 500; font-size: 1.55rem; line-height: 1; letter-spacing: 2px; text-transform: uppercase; color: var(--titulo); display: flex; align-items: center; gap: 6px; padding-left: 6px; }
   .combate-topo button { padding: 6px 12px; }
-  .vez { background: #2b2414; color: var(--destaque); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
-  .vez.minha { background: var(--destaque); color: #1a1408; font-weight: 700; }
-  .part { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--borda); }
+  .vez { background: #2e1a12; color: var(--destaque-texto); border: 1px solid #5c3a22; border-radius: 4px; padding: 10px 12px; margin: 10px 0; }
+  .vez.minha { background: var(--destaque); color: var(--sobre-destaque); font-weight: 600; border-color: transparent; }
+  .part { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid #3a3726; }
   .part:first-child { border-top: 0; }
-  .part.atual { background: #2b2414; margin: 0 -14px; padding: 10px 14px; border-radius: 10px; border-top-color: transparent; }
+  .part.atual { background: #2e1a12; margin: 2px -8px; padding: 8px 8px; border: 2px solid var(--destaque); border-radius: 4px; }
   .part.caido .nome { text-decoration: line-through; color: var(--mutado); }
-  .part .ini { width: 28px; text-align: center; color: var(--mutado); font-weight: 700; flex-shrink: 0; }
+  .part .ini { width: 28px; text-align: center; color: var(--mutado); font-family: var(--fonte-titulo); font-size: 1.5rem; line-height: 1; flex-shrink: 0; }
+  .part.atual .ini { color: var(--destaque-texto); }
   .part .meio { flex: 1; min-width: 0; }
-  .part .nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .part .nome { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 5px; }
   .part .det { color: var(--mutado); font-size: .85rem; }
-  .part .barra { height: 8px; margin: 6px 0 0; }
+  .part .barra { height: 6px; margin: 6px 0 0; }
   .part .bts { display: flex; gap: 4px; flex-shrink: 0; }
   .part .bts button { padding: 6px 9px; font-size: .95rem; }
-  .linha-setup { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--borda); }
+  .linha-setup { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #3a3726; }
   .linha-setup .nome { flex: 1; min-width: 0; }
   .linha-setup input[type=text] { width: 72px; margin: 0; padding: 8px; text-align: center; }
-  .linha-setup input[type=checkbox] { width: 22px; height: 22px; margin: 0; }
-  .linha-setup .tirar { padding: 6px 10px; background: transparent; border-color: transparent; color: var(--mutado); }
+  .linha-setup input[type=checkbox] { width: 22px; height: 22px; margin: 0; box-shadow: none; accent-color: var(--destaque); }
   .grade-3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; }
-  /* Abas do mestre e bestiário */
-  .abas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 12px 0 4px; }
-  .aba { padding: 10px; }
-  .aba.ativa { border-color: var(--destaque); color: var(--destaque); background: #2b2414; }
-  .monstro { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--borda); border-radius: var(--raio); padding: 8px; cursor: pointer; }
-  .monstro .foto { width: 56px; height: 56px; border-radius: 10px; flex-shrink: 0; font-size: 1.6rem; }
+
+  /* Abas do mestre e listas do acervo */
+  .abas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0 4px; }
+  .aba { padding: 11px 10px 8px; background: var(--card-2); color: var(--mutado); font-family: var(--fonte-titulo); font-size: 1.35rem; line-height: 1; letter-spacing: 2px; text-transform: uppercase; }
+  .aba.ativa { border-color: var(--destaque); color: var(--destaque-texto); background: var(--card); }
+  .monstro { display: flex; align-items: center; gap: 12px; background: var(--card); border: 2px solid var(--borda); border-radius: var(--raio); padding: 8px; cursor: pointer; }
+  .monstro .foto { width: 56px; height: 56px; border-radius: 4px; flex-shrink: 0; }
   .monstro .meio { flex: 1; min-width: 0; }
-  .monstro .nome { font-weight: 600; }
+  .monstro .nome { font-weight: 500; }
   .monstro .det { color: var(--mutado); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .monstro .qtd { width: 52px; margin: 0; padding: 8px; text-align: center; }
   .monstro button { padding: 8px 14px; }
-  .codigo-acervo { font-family: ui-monospace, Menlo, monospace; font-size: 1.1rem; background: var(--card-2); border-radius: 8px; padding: 10px; user-select: all; word-break: break-all; }
+  .codigo-acervo { font-family: ui-monospace, Menlo, monospace; font-size: 1.1rem; background: var(--card-2); border: 1px solid var(--borda); border-radius: 4px; padding: 10px; user-select: all; word-break: break-all; }
   .ver-monstro { text-decoration: underline dotted; cursor: pointer; }
-  /* Acervo: pastas de documentos e visualizador com zoom */
-  .pasta { font-size: 1rem; margin: 18px 0 8px; color: var(--texto); }
-  .doc-zoom { overflow: auto; max-height: 70vh; border-radius: 12px; background: var(--card); margin: 8px 0; }
+  /* Pastas de documentos e visualizador com zoom (documento sem filtro: precisa ser legível) */
+  .pasta { font-size: 1.3rem; margin: 18px 0 8px; color: var(--titulo); display: flex; align-items: center; gap: 6px; text-transform: uppercase; }
+  .doc-zoom { overflow: auto; max-height: 70vh; border-radius: 4px; background: var(--card-2); margin: 8px 0; }
   .doc-zoom img { display: block; width: 100%; }
   .doc-zoom.perto img { width: 250%; max-width: none; }
   .grade-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .link-convite { word-break: break-all; user-select: all; background: var(--card); border: 1px solid var(--borda); border-radius: 10px; padding: 12px; font-size: .9rem; margin: 12px 0; }
+  .link-convite { word-break: break-all; user-select: all; background: var(--card-2); border: 1px solid var(--borda); border-radius: 4px; padding: 12px; font-size: .9rem; margin: 12px 0; }
   /* NPCs */
   .npc-morto .foto, .apresentacao.npc-morto .foto-grande { filter: grayscale(1) brightness(.55); }
   .apresentacao { text-align: center; }
-  .apresentacao .rotulo { color: var(--destaque); text-transform: uppercase; letter-spacing: 2px; font-size: .8rem; font-weight: 700; }
+  .apresentacao h3 { justify-content: center; }
+  .apresentacao .rotulo { color: var(--destaque-texto); font-family: var(--fonte-titulo); font-size: 1.3rem; letter-spacing: 3px; text-transform: uppercase; }
   .modal-caixa .apresentacao .foto-grande { max-height: 60vh; }
-  .apresentacao .sem-foto { font-size: 5rem; padding: 24px 0; }
+  .apresentacao .sem-foto { padding: 24px 0; color: var(--titulo); }
+  .apresentacao .sem-foto .ico { width: 96px; height: 96px; }
   .conexao { display: flex; gap: 6px; align-items: center; }
   .conexao button { padding: 6px 12px; }
-  .conexao b { min-width: 2.2ch; text-align: center; }
+  .conexao b { min-width: 2.2ch; text-align: center; font-family: var(--fonte-titulo); font-size: 1.3rem; font-weight: 500; }
 
   /* Crafting */
   .linha-ing { display: grid; grid-template-columns: 1fr 64px 44px; gap: 6px; margin-bottom: 6px; }
   .linha-ing select, .linha-ing input { margin: 0; }
   .receita { margin-bottom: 10px; }
-  .receita .det { color: var(--mutado); font-size: .88rem; margin-top: 4px; }
+  .receita .det { color: var(--mutado); font-size: .88rem; margin-top: 4px; display: flex; align-items: center; gap: 5px; }
   .receita .botoes-craft { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
   .receita .botoes-craft button { padding-inline: 4px; }
 
   /* Calculadora de ficha */
   .calc-atr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
-  .calc-cx { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--borda); border-radius: 10px; padding: 8px 10px; }
+  .calc-cx { display: flex; align-items: center; gap: 8px; background: var(--card-2); border: 1px solid var(--borda); border-radius: 4px; padding: 8px 10px; }
   .calc-cx input { width: 56px; margin: 0; padding: 6px; text-align: center; }
   .calc-cx select { width: auto; margin: 0 0 0 4px; padding: 4px 6px; }
-  .calc-cx b, .calc-ln b { margin-left: auto; font-size: 1.1rem; }
-  .calc-ln { display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 0; border-top: 1px solid var(--borda); color: var(--texto); }
-  .calc-ln input { width: auto; margin: 0; }
+  .calc-cx b, .calc-ln b { margin-left: auto; font-family: var(--fonte-titulo); font-size: 1.5rem; font-weight: 500; line-height: 1; }
+  .calc-ln { display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 0; border-top: 1px solid #3a3726; color: var(--texto); text-transform: none; letter-spacing: .2px; font-size: 1rem; }
+  .calc-ln input { width: auto; margin: 0; box-shadow: none; accent-color: var(--destaque); }
   .calc-ln small { color: var(--mutado); }
   #cl-nivel { width: 64px; }
 
   /* Faixa "nova versão" */
   .faixa-versao {
-    position: fixed; top: 0; left: 0; right: 0; z-index: 30; border-radius: 0;
-    background: var(--destaque); color: #1a1408; font-weight: 700; border: 0; padding: 12px;
+    position: fixed; top: 0; left: 0; right: 0; z-index: 30; border-radius: 0; width: 100%;
+    background: var(--destaque); color: var(--sobre-destaque); font-weight: 600; border: 0; padding: 12px;
   }
 </style>
 </head>
@@ -258,8 +364,8 @@
       <input id="in-mesa" placeholder="ex.: verme" autocomplete="off" maxlength="40">
     </label>
     <div class="papeis">
-      <button class="papel" data-papel="mestre">🎲 Mestre</button>
-      <button class="papel" data-papel="jogador">🎒 Jogador</button>
+      <button class="papel" data-papel="mestre"><span data-ic="dado"></span>Mestre</button>
+      <button class="papel" data-papel="jogador"><span data-ic="mochila"></span>Jogador</button>
     </div>
     <label id="campo-nome" class="oculto">Nome do personagem
       <input id="in-nome" autocomplete="off" maxlength="40">
@@ -271,12 +377,12 @@
   <section id="tela-mestre" class="oculto">
     <header class="topo">
       <div><small>Mestre · mesa</small><strong id="m-mesa"></strong></div>
-      <div style="display:flex; gap:8px"><button class="bt-calc" title="Calculadora">🧮</button><button id="bt-convidar">🔗 Convidar</button><button class="sair">Sair</button></div>
+      <div style="display:flex; gap:8px"><button class="bt-calc bt-ic" title="Calculadora" aria-label="Calculadora"><span data-ic="calc"></span></button><button id="bt-convidar" class="bt-ic" title="Convidar" aria-label="Convidar"><span data-ic="link"></span></button><button class="sair bt-ic" title="Sair" aria-label="Sair"><span data-ic="sair"></span></button></div>
     </header>
 
     <div class="abas">
-      <button class="aba ativa" data-aba="mesa">⚔️ Mesa</button>
-      <button class="aba" data-aba="acervo">📚 Acervo</button>
+      <button class="aba ativa" data-aba="mesa">Mesa</button>
+      <button class="aba" data-aba="acervo">Acervo</button>
     </div>
     <div id="aba-mesa">
 
@@ -294,48 +400,77 @@
   <section id="tela-jogador" class="oculto">
     <header class="topo">
       <div><small id="j-mesa"></small><strong id="j-nome"></strong></div>
-      <div style="display:flex; gap:8px"><button class="bt-calc" title="Calculadora">🧮</button><button class="sair">Sair</button></div>
+      <div style="display:flex; gap:8px"><button class="bt-calc bt-ic" title="Calculadora" aria-label="Calculadora"><span data-ic="calc"></span></button><button class="sair bt-ic" title="Sair" aria-label="Sair"><span data-ic="sair"></span></button></div>
     </header>
     <div id="j-combate"></div>
 
-    <div class="card" style="margin-top:16px">
-      <div class="carga-linha"><span>Carga</span><strong id="j-peso">0 kg</strong></div>
-      <div class="barra"><div id="j-barra"></div></div>
-      <div class="carga-linha">
-        <span id="j-status"></span>
-        <label class="cap">Limite <input id="j-cap" type="text" inputmode="decimal" placeholder="—"> kg</label>
-      </div>
-    </div>
-
-    <div class="card" style="margin-top:12px">
-      <div class="carga-linha"><span>Vida</span><strong id="j-pv">—</strong></div>
-      <div class="barra"><div id="j-pv-barra"></div></div>
-      <div class="carga-linha">
-        <div style="display:flex; gap:6px">
-          <button class="pv-bt" data-pv="-5">−5</button><button class="pv-bt" data-pv="-1">−1</button>
-          <button class="pv-bt" data-pv="1">+1</button><button class="pv-bt" data-pv="5">+5</button>
+    <!-- Painel MOCHILA: vida, carga, créditos e a grade de itens -->
+    <div data-painel="mochila">
+      <div class="card" style="margin-top:10px">
+        <div class="titulo-card"><span>Sinais vitais</span><span id="j-pv-status" class="pill">—</span></div>
+        <div id="j-monitor" class="monitor parado">
+          <div class="tela"><svg viewBox="0 0 320 40" preserveAspectRatio="none" aria-hidden="true">
+            <polyline class="pulso" points="0,22 26,22 32,22 36,12 41,32 46,5 51,28 55,22 84,22 90,22 94,13 99,31 104,6 109,26 113,22 160,22 186,22 192,22 196,12 201,32 206,5 211,28 215,22 244,22 250,22 254,13 259,31 264,6 269,26 273,22 320,22"/>
+            <polyline class="reta" points="0,22 320,22"/>
+          </svg></div>
+          <div class="numeros"><span class="pv-num" id="j-pv">—</span><span class="rotulo-mut">Pontos de vida</span></div>
         </div>
-        <label class="cap">Máx <input id="j-pvmax" type="text" inputmode="numeric" placeholder="—"></label>
+        <div class="barra"><div id="j-pv-barra"></div></div>
+        <div class="carga-linha">
+          <div style="display:flex; gap:6px">
+            <button class="pv-bt" data-pv="-5">−5</button><button class="pv-bt" data-pv="-1">−1</button>
+            <button class="pv-bt" data-pv="1">+1</button><button class="pv-bt" data-pv="5">+5</button>
+          </div>
+          <label class="cap">Máx <input id="j-pvmax" type="text" inputmode="numeric" placeholder="—"></label>
+        </div>
+      </div>
+
+      <div class="dupla">
+        <div class="card">
+          <div class="titulo-card"><span><span data-ic="peso"></span>Carga</span></div>
+          <strong id="j-peso" style="font-family:var(--fonte-titulo); font-weight:500; font-size:1.8rem; line-height:1">0 kg</strong>
+          <div class="barra"><div id="j-barra"></div></div>
+          <div id="j-status" class="rotulo-mut" style="text-transform:none; letter-spacing:.2px; font-size:.8rem"></div>
+          <label class="cap" style="margin-top:6px">Limite <input id="j-cap" type="text" inputmode="decimal" placeholder="—"> kg</label>
+        </div>
+        <div class="card">
+          <div class="titulo-card"><span><span data-ic="moedas"></span>Créditos</span></div>
+          <strong id="j-creditos" style="font-family:var(--fonte-titulo); font-weight:500; font-size:1.8rem; line-height:1">0 créditos</strong>
+          <div id="j-extrato" class="rotulo-mut" style="text-transform:none; letter-spacing:.2px; font-size:.8rem; margin-top:6px"></div>
+          <div class="bts-mini">
+            <button id="cr-gastar" title="Gastar" aria-label="Gastar créditos"><span data-ic="menos"></span></button>
+            <button id="cr-receber" title="Receber" aria-label="Receber créditos"><span data-ic="mais"></span></button>
+            <button id="cr-transferir" title="Enviar para outro jogador" aria-label="Enviar créditos"><span data-ic="enviar"></span></button>
+            <button id="cr-extrato" title="Extrato" aria-label="Ver extrato"><span data-ic="lista"></span></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:10px">
+        <div class="titulo-card"><span>Mochila</span><span id="j-qtd-itens" class="rotulo-mut"></span></div>
+        <div id="j-inventario"></div>
       </div>
     </div>
 
-    <div class="card" style="margin-top:12px">
-      <div class="carga-linha"><span>💳 Carteira</span><strong id="j-creditos">0 créditos</strong></div>
-      <div class="grade-3" style="grid-template-columns: 1fr 1fr 1fr; margin-top:10px">
-        <button id="cr-gastar" style="white-space:nowrap; padding-inline:4px">− Gastar</button><button id="cr-receber" style="white-space:nowrap; padding-inline:4px">+ Receber</button><button id="cr-transferir" style="white-space:nowrap; padding-inline:4px">↗ Enviar</button>
-      </div>
-      <div id="j-extrato" style="margin-top:8px"></div>
+    <div data-painel="arquivos" class="oculto">
+      <h2>Arquivos</h2>
+      <div id="j-documentos"></div>
+    </div>
+    <div data-painel="pessoas" class="oculto">
+      <h2>Pessoas conhecidas</h2>
+      <div id="j-npcs"></div>
+    </div>
+    <div data-painel="craft" class="oculto">
+      <h2>Dá para fazer</h2>
+      <div id="j-craft"></div>
     </div>
 
-    <h2>Mochila</h2>
-    <div id="j-inventario" class="lista"></div>
-    <div id="j-craft"></div>
-
-    <h2>Documentos</h2>
-    <div id="j-documentos"></div>
-
-    <h2>Pessoas conhecidas</h2>
-    <div id="j-npcs"></div>
+    <nav id="j-nav" class="nav-baixo">
+      <button data-ir="mochila" class="ativo"><span data-ic="mochila"></span>Mochila</button>
+      <button data-ir="arquivos"><span data-ic="doc"></span>Arquivos<i class="selo oculto"></i></button>
+      <button data-ir="pessoas"><span data-ic="pessoas"></span>Pessoas<i class="selo oculto"></i></button>
+      <button data-ir="craft"><span data-ic="martelo"></span>Craft<i class="selo oculto"></i></button>
+    </nav>
   </section>
 </main>
 
@@ -457,10 +592,54 @@ async function comprimirFoto(arquivo, ladoMax = 480, qualidade = 0.7) {
   }
 }
 
-// HTML do quadradinho de foto (ou um 📦 se o item não tiver foto)
-const htmlFoto = (foto, classe = "foto", emoji = "📦") =>
+// =====================================================================
+// ÍCONES — desenhos de traço (o app não usa emoji)
+// ---------------------------------------------------------------------
+// Cada ícone é um pedacinho de SVG numa grade de 24×24. ic("mochila")
+// devolve o desenho pronto; ele pega a cor do texto em volta.
+// =====================================================================
+const ICONES = {
+  dado: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1" fill="currentColor"/><circle cx="15" cy="9" r="1" fill="currentColor"/><circle cx="9" cy="15" r="1" fill="currentColor"/><circle cx="15" cy="15" r="1" fill="currentColor"/>',
+  mochila: '<path d="M8 6V4h8v2"/><rect x="5" y="6" width="14" height="15" rx="3"/><path d="M9 14h6v4H9z"/>',
+  calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h1M12 12h1M16 12h0M8 16h1M12 16h1M16 16h0"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  sair: '<path d="M13 4H6v16h7M10 12h10M17 9l3 3-3 3"/>',
+  espadas: '<path d="M14.5 17.5 3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2M9.5 17.5 21 6V3h-3L6.5 14.5M11 19l-6-6M8 16l-4 4M5 21l-2-2"/>',
+  moedas: '<ellipse cx="12" cy="7" rx="7" ry="3"/><path d="M5 7v5c0 1.7 3.1 3 7 3s7-1.3 7-3V7M5 12v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/>',
+  doc: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>',
+  pasta: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  martelo: '<path d="M14 3l7 7-3 3-7-7zM12 9l-8 8 3 3 8-8"/>',
+  explosao: '<path d="M12 3l1.8 5.2L19 6l-2.2 5.2L22 13l-5.2 1.8L19 20l-5.2-2.2L12 23l-1.8-5.2L5 20l2.2-5.2L2 13l5.2-1.8L5 6l5.2 2.2z"/>',
+  check: '<path d="M5 12l5 5L20 7"/>',
+  voltar: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  zumbi: '<path d="M7 10a5 5 0 0 1 10 0v4a5 5 0 0 1-10 0z"/><path d="M9.5 11.5h1M13.5 11.5h1M10 16h4M12 5V3M9 4l.8 1.6M15 4l-.8 1.6"/>',
+  faca: '<path d="M4 18 15 7c2-2 5-2 6-1L10 18zM10 18l-3 3-3-1 1-3"/>',
+  pistola: '<path d="M3 8h17v4h-8l-1 2H8l-1.5 6H3l2-8H3z"/><path d="M20 8V6"/>',
+  caixa: '<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/>',
+  pessoa: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+  pessoas: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.4 0 4 1.4 4.5 4"/>',
+  porca: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><circle cx="12" cy="12" r="3"/>',
+  nota: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
+  cadeado: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  ampulheta: '<path d="M7 3h10M7 21h10M8 3v3l4 6-4 6v3M16 3v3l-4 6 4 6v3"/>',
+  atualizar: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
+  peso: '<path d="M9 7a3 3 0 1 1 6 0"/><path d="M6 9h12l2 11H4z"/>',
+  mais: '<path d="M12 5v14M5 12h14"/>',
+  menos: '<path d="M5 12h14"/>',
+  enviar: '<path d="M7 17 17 7M9 7h8v8"/>',
+  lista: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+  alvo: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
+  seta: '<path d="M5 12h14M13 6l6 6-6 6"/>'
+};
+const ic = (nome, tam) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${tam ? ` style="width:${tam}px;height:${tam}px"` : ""}>${ICONES[nome] ?? ICONES.caixa}</svg>`;
+// Troca os <span data-ic="..."> do HTML pelos desenhos
+document.querySelectorAll("[data-ic]").forEach(el => { el.outerHTML = ic(el.dataset.ic); });
+
+// HTML do quadradinho de foto (ou um ícone se não tiver foto)
+const htmlFoto = (foto, classe = "foto", icone = "caixa") =>
   foto ? `<div class="${classe}" style="background-image:url('${foto}')"></div>`
-       : `<div class="${classe}">${emoji}</div>`;
+       : `<div class="${classe}">${ic(icone)}</div>`;
 
 
 // =====================================================================
@@ -1040,12 +1219,12 @@ function renderRecentes() {
   const caixa = $("#lista-recentes");
   caixa.innerHTML = lista.map(h => `
     <div class="recente" data-chave="${esc(chaveHistorico(h))}">
-      <span class="ic">${h.papel === "mestre" ? "🎲" : "🎒"}</span>
+      <span class="ic">${ic(h.papel === "mestre" ? "dado" : "mochila")}</span>
       <div class="meio">
         <div class="nome">${esc(h.mesaNome)}</div>
         <div class="det">${h.papel === "mestre" ? "Mestre" : "Jogador · " + esc(h.nome)} · ${tempoAtras(h.quando)}</div>
       </div>
-      <button class="tirar" data-tirar-hist title="Tirar da lista">✕</button>
+      <button class="tirar" data-tirar-hist title="Tirar da lista" aria-label="Tirar da lista">${ic("x")}</button>
     </div>`).join("");
   caixa.querySelectorAll(".recente").forEach(linha => linha.addEventListener("click", e => {
     const chave = linha.dataset.chave;
@@ -1158,7 +1337,7 @@ function iniciarMestre() {
     const pendentes = l.filter(p => p.status === "pendente");
     if (pedidosVistos)
       for (const p of pendentes)
-        if (!pedidosVistos.has(p.id)) { toast("🔨 " + p.jogadorNome + " pediu: " + p.resultado.nome); navigator.vibrate?.(200); }
+        if (!pedidosVistos.has(p.id)) { toast(p.jogadorNome + " pediu: " + p.resultado.nome); navigator.vibrate?.(200); }
     pedidosVistos = new Set(pendentes.map(p => p.id));
     estado.pedidos = pendentes.sort((a, b) => (a.quando ?? 0) - (b.quando ?? 0));
     renderPedidosMestre();
@@ -1217,7 +1396,7 @@ function renderResumo() {
     <div class="carga-linha"><strong style="font-size:1.05rem">Mochila de ${esc(jogador.nome)}</strong>
       <span>${kg(peso)}${cap ? " / " + kg(cap) : ""}</span></div>
     <div class="mini">
-      <span>💳 ${textoCreditos(jogador.creditos)}</span>
+      <span>${ic("moedas")} ${textoCreditos(jogador.creditos)}</span>
       <span style="display:flex; gap:6px"><button data-creditos title="Dar ou cobrar créditos">±</button><button data-extrato>Extrato</button></span>
     </div>
     ${htmlConexoes(jogador.id)}
@@ -1228,8 +1407,8 @@ function renderResumo() {
       </div>`).join("") : `<p class="vazio">Mochila vazia.</p>`}
     ${estado.docsSelecionado.map(d => `
       <div class="mini">
-        <span>📄 ${esc(d.nome)}</span>
-        <button data-tirar-doc="${esc(d.docId)}" title="Retirar documento">✕</button>
+        <span>${ic("doc")} ${esc(d.nome)}</span>
+        <button data-tirar-doc="${esc(d.docId)}" title="Retirar documento" aria-label="Retirar documento">${ic("x")}</button>
       </div>`).join("")}`;
 
   caixa.querySelectorAll("[data-tirar]").forEach(b => b.addEventListener("click", () => {
@@ -1333,9 +1512,9 @@ function estadoVida(pv, pvMax) {
   return { texto: "Ileso", classe: "", fracao: 1 };
 }
 
-function htmlBarraVida(pv, pvMax) {
+function htmlBarraVida(pv, pvMax, inimigo = false) {
   const e = estadoVida(pv, pvMax);
-  return `<div class="barra"><div class="${e.classe}" style="width:${e.fracao * 100}%"></div></div>`;
+  return `<div class="barra ${inimigo ? "inim" : ""}"><div class="${e.classe}" style="width:${e.fracao * 100}%"></div></div>`;
 }
 
 // Inimigo com vida zerada fica na lista, mas perde a vez
@@ -1370,7 +1549,7 @@ function renderCombateMestre() {
   if (!caixa) return;
   const c = estado.combate;
   if (!c) {
-    caixa.innerHTML = `<button id="cb-iniciar" class="primario" style="margin-top:16px">⚔️ Iniciar combate</button>`;
+    caixa.innerHTML = `<button id="cb-iniciar" class="primario" style="margin-top:12px">${ic("espadas")} Iniciar combate</button>`;
     $("#cb-iniciar").addEventListener("click", () => modalIniciarCombate());
     return;
   }
@@ -1379,16 +1558,16 @@ function renderCombateMestre() {
   caixa.innerHTML = `
     <div class="card combate">
       <div class="combate-topo">
-        <strong>⚔️ Rodada ${c.rodada}</strong>
+        <strong>${ic("espadas")} Rodada ${c.rodada}</strong>
         <div style="display:flex; gap:6px">
-          <button id="cb-desfazer" ${estado.desfazer.length ? "" : "disabled"} title="Desfazer última mudança de vida">↶ Desfazer</button>
+          <button id="cb-desfazer" ${estado.desfazer.length ? "" : "disabled"} title="Desfazer última mudança de vida">${ic("voltar")} Desfazer</button>
           <button id="cb-reforco">+ Inimigo</button>
         </div>
       </div>
       <div class="vez">Vez de: <b>${esc(vez ? vidaDe(vez).nome : "—")}</b>${depois ? " · próximo: " + esc(vidaDe(depois).nome) : ""}</div>
       <div>${c.ordem.map(pid => htmlParticipanteMestre(pid, c)).join("")}</div>
       <div class="acoes" style="grid-template-columns: 2fr 1fr">
-        <button id="cb-proximo" class="primario">Próximo turno →</button>
+        <button id="cb-proximo" class="primario">Próximo turno ${ic("seta")}</button>
         <button id="cb-finalizar" class="perigo">Finalizar</button>
       </div>
     </div>`;
@@ -1426,9 +1605,9 @@ function htmlParticipanteMestre(pid, c) {
     <div class="part ${pid === c.turno ? "atual" : ""} ${caido(p) ? "caido" : ""}" data-pid="${esc(pid)}">
       <span class="ini">${esc(p.iniciativa)}</span>
       <div class="meio">
-        <div class="nome">${p.tipo === "jogador" ? "🎒 " + esc(nome) : `<span class="ver-monstro" data-ver>${esc(nome)}</span>`}</div>
+        <div class="nome">${p.tipo === "jogador" ? ic("pessoa", 15) + " " + esc(nome) : `<span class="ver-monstro" data-ver>${esc(nome)}</span>`}</div>
         <div class="det">${pv}${pvMax ? " / " + pvMax : ""} PV · ${e.texto}</div>
-        ${htmlBarraVida(pv, pvMax)}
+        ${htmlBarraVida(pv, pvMax, p.tipo === "inimigo")}
       </div>
       <div class="bts">
         <button data-acao="-1">−1</button><button data-acao="-5">−5</button><button data-acao="valor" title="Dano ou cura">±</button><button data-acao="subir" title="Subir na ordem">↑</button>
@@ -1489,11 +1668,11 @@ function modalAjustarVida(pid) {
 
 // Lista do bestiário para escolher monstros, com campo de quantidade
 function htmlEscolherMonstros() {
-  if (!estado.acervo) return `<p class="vazio">Abra seu acervo na aba 📚 Acervo para escolher monstros.</p>`;
+  if (!estado.acervo) return `<p class="vazio">Abra seu acervo na aba Acervo para escolher monstros.</p>`;
   return `
     <div class="lista">${estado.monstros.length ? estado.monstros.map(mo => `
       <div class="monstro" data-escolher="${esc(mo.id)}">
-        ${htmlFoto(mo.foto, "foto", "🧟")}
+        ${htmlFoto(mo.foto, "foto", "zumbi")}
         <div class="meio"><div class="nome">${esc(mo.nome)}</div><div class="det">${esc(mo.pvMax)} PV</div></div>
         <input class="qtd" type="text" inputmode="numeric" value="1" aria-label="Quantidade">
         <button data-add title="Adicionar">+</button>
@@ -1531,7 +1710,7 @@ const htmlLinhasInimigos = lista => lista.length ? lista.map(i => `
   <div class="linha-setup">
     <span class="nome">${esc(i.nome)} <span style="color:var(--mutado)">(${i.pvMax} PV)</span></span>
     <input type="text" inputmode="numeric" placeholder="Inic." data-ini-inim="${esc(i.id)}" value="${esc(i.iniciativa)}">
-    <button class="tirar" data-tirar-inim="${esc(i.id)}" title="Tirar">✕</button>
+    <button class="tirar" data-tirar-inim="${esc(i.id)}" title="Tirar" aria-label="Tirar">${ic("x")}</button>
   </div>`).join("") : `<p class="vazio">Nenhum inimigo ainda. Escolha no bestiário abaixo.</p>`;
 
 function ligarLinhasInimigos(caixaLista, lista, redesenhar) {
@@ -1708,7 +1887,7 @@ function gerarCodigoAcervo() {
 const limpar = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));   // o Firestore não aceita "undefined"
 const lerNumero = v => parseFloat(String(v ?? "").trim().replace(",", "."));
 const TAMANHOS = { pequena: "Pequena", media: "Média", grande: "Grande" };
-const ESTADOS_NPC = { vivo: "Vivo", desaparecido: "❓ Desaparecido", morto: "† Morto" };
+const ESTADOS_NPC = { vivo: "Vivo", desaparecido: "Desaparecido", morto: "† Morto" };
 const DADOS = [4, 6, 8, 10, 12, 20];
 // { qtd: 2, dado: 6, bonus: 1 } → "2d6+1"
 const textoDano = d => !d ? "" : d.qtd + "d" + d.dado + (d.bonus > 0 ? "+" + d.bonus : d.bonus < 0 ? String(d.bonus) : "");
@@ -1752,12 +1931,12 @@ document.querySelectorAll(".aba").forEach(b => b.addEventListener("click", () =>
 
 // As 4 gavetas do acervo
 const GAVETAS = [
-  { id: "bestiario",    rotulo: "🧟 Bestiário",    titulo: "Bestiário",           novo: "+ Novo monstro",     lista: () => estado.monstros },
-  { id: "armas",        rotulo: "🗡️ Arsenal",      titulo: "Arsenal",             novo: "+ Nova arma",        lista: () => estado.armas },
-  { id: "equipamentos", rotulo: "🎒 Equipamentos", titulo: "Equipamentos",        novo: "+ Novo equipamento", lista: () => estado.equipamentos },
-  { id: "documentos",   rotulo: "📄 Arquivos",     titulo: "Armário de arquivos", novo: "+ Novo documento",   lista: () => estado.documentosAcervo },
-  { id: "npcs",         rotulo: "🧑 NPCs",         titulo: "NPCs",                novo: "+ Novo NPC",         lista: () => estado.npcs },
-  { id: "receitas",     rotulo: "🔨 Receitas",     titulo: "Receitas de crafting", novo: "+ Nova receita",    lista: () => estado.receitasAcervo ?? [] }
+  { id: "bestiario",    icone: "zumbi",   rotulo: "Bestiário",    titulo: "Bestiário",           novo: "+ Novo monstro",     lista: () => estado.monstros },
+  { id: "armas",        icone: "faca",    rotulo: "Arsenal",      titulo: "Arsenal",             novo: "+ Nova arma",        lista: () => estado.armas },
+  { id: "equipamentos", icone: "caixa",   rotulo: "Equipamentos", titulo: "Equipamentos",        novo: "+ Novo equipamento", lista: () => estado.equipamentos },
+  { id: "documentos",   icone: "doc",     rotulo: "Arquivos",     titulo: "Armário de arquivos", novo: "+ Novo documento",   lista: () => estado.documentosAcervo },
+  { id: "npcs",         icone: "pessoa",  rotulo: "NPCs",         titulo: "NPCs",                novo: "+ Novo NPC",         lista: () => estado.npcs },
+  { id: "receitas",     icone: "martelo", rotulo: "Receitas",     titulo: "Receitas de crafting", novo: "+ Nova receita",    lista: () => estado.receitasAcervo ?? [] }
 ];
 
 // Linha de resumo que aparece embaixo do nome (só o mestre vê o preço)
@@ -1779,7 +1958,7 @@ function resumoItem(gaveta, it) {
   return it.pasta || "Sem pasta";
 }
 
-const emojiDe = (gaveta, it) => gaveta === "receitas" ? "🔨" : gaveta === "npcs" ? "🧑" : gaveta === "bestiario" ? "🧟" : gaveta === "armas" ? (it.tipo === "fogo" ? "🔫" : "🗡️") : gaveta === "documentos" ? "📄" : "🎒";
+const iconeDe = (gaveta, it) => gaveta === "receitas" ? "martelo" : gaveta === "npcs" ? "pessoa" : gaveta === "bestiario" ? "zumbi" : gaveta === "armas" ? (it.tipo === "fogo" ? "pistola" : "faca") : gaveta === "documentos" ? "doc" : "caixa";
 
 function htmlGaveta(gaveta) {
   const g = GAVETAS.find(x => x.id === gaveta);
@@ -1790,16 +1969,16 @@ function htmlGaveta(gaveta) {
     // Documentos agrupados por pasta (uma pasta por campanha)
     const pastas = [...new Set(lista.map(d => d.pasta || "Sem pasta"))].sort((a, b) => a.localeCompare(b, "pt-BR"));
     return topo + pastas.map(p => `
-      <h3 class="pasta">📁 ${esc(p)}</h3>
+      <h3 class="pasta">${ic("pasta")} ${esc(p)}</h3>
       <div class="grade">${lista.filter(d => (d.pasta || "Sem pasta") === p).map(d => `
         <button class="item-card" data-item="${esc(d.id)}">
-          ${htmlFoto(d.foto, "foto", "📄")}
+          ${htmlFoto(d.foto, "foto", "doc")}
           <div class="info"><div class="nome">${esc(d.nome)}</div></div>
         </button>`).join("")}</div>`).join("");
   }
   return topo + `<div class="lista">${lista.map(it => `
     <div class="monstro" data-item="${esc(it.id)}">
-      ${htmlFoto(it.foto, "foto", emojiDe(gaveta, it))}
+      ${htmlFoto(it.foto, "foto", iconeDe(gaveta, it))}
       <div class="meio">
         <div class="nome">${esc(it.nome)}</div>
         <div class="det">${esc(resumoItem(gaveta, it))}</div>
@@ -1831,7 +2010,7 @@ function renderAcervo() {
   const sub = estado.subAba;
   caixa.innerHTML = `
     <div class="chips" style="margin-top:12px">${GAVETAS.map(g => `
-      <button class="chip ${g.id === sub ? "ativo" : ""}" data-sub="${g.id}">${g.rotulo} <span style="color:var(--mutado)">${g.lista().length}</span></button>`).join("")}
+      <button class="chip ${g.id === sub ? "ativo" : ""}" data-sub="${g.id}">${ic(g.icone)} ${g.rotulo} <span style="color:var(--mutado)">${g.lista().length}</span></button>`).join("")}
     </div>
     ${htmlGaveta(sub)}
     <h2>Seu acervo</h2>
@@ -1879,7 +2058,7 @@ function abrirFormulario(gaveta, item) {
 // Formulário genérico do acervo: título, campos, imagem e botões.
 // lerCampos(caixa) devolve os dados ou um texto de erro.
 function modalFicha({ titulo, gaveta, item, camposHtml, lerCampos, aoAbrir, ladoFoto = 480, rotuloFoto = "Foto (opcional)", fotoObrigatoria = false, semFoto = false }) {
-  if (!estado.acervo) return toast("Abra seu acervo na aba 📚 Acervo primeiro.");
+  if (!estado.acervo) return toast("Abra seu acervo na aba Acervo primeiro.");
   abrirModal(`
     <h3>${titulo}</h3>
     ${camposHtml}
@@ -2060,11 +2239,11 @@ function sincronizarNpcs() {
   }
 }
 
-// Linha "🤝 Marta +2 · Zé −1" no resumo do jogador (só o mestre vê)
+// Linha "Marta +2 · Zé −1" no resumo do jogador (só o mestre vê)
 function htmlConexoes(jogId) {
   const conhecidos = estado.npcsMesa.filter(n => n.conhecem?.[jogId]);
   if (!conhecidos.length) return "";
-  return `<div class="mini"><span>🤝 ${conhecidos.map(n =>
+  return `<div class="mini"><span>${ic("pessoas")} ${conhecidos.map(n =>
     esc(n.nome) + " <b>" + textoConexao(estado.conexoes[n.id]?.[jogId] ?? 0) + "</b>").join(" · ")}</span></div>`;
 }
 
@@ -2113,7 +2292,7 @@ function modalVerNpc(id, manterMarcados = false) {
           <button data-conexao="${esc(j.id)}" data-delta="-1" ${c <= -LIMITE_CONEXAO ? "disabled" : ""}>−</button>
           <b>${textoConexao(c)}</b>
           <button data-conexao="${esc(j.id)}" data-delta="1" ${c >= LIMITE_CONEXAO ? "disabled" : ""}>+</button>
-          <button data-esquecer="${esc(j.id)}" title="Retirar (apresentado por engano)">✕</button>
+          <button data-esquecer="${esc(j.id)}" title="Retirar (apresentado por engano)" aria-label="Retirar">${ic("x")}</button>
         </span>` : ""}
       </div>`;
   }).join("");
@@ -2122,7 +2301,7 @@ function modalVerNpc(id, manterMarcados = false) {
     <h3>${esc(it.nome)}</h3>
     ${it.funcao ? `<div style="color:var(--mutado)">${esc(it.funcao)}</div>` : ""}
     ${it.foto ? `<img class="foto-grande" src="${it.foto}" alt="">` : ""}
-    ${it.notas ? `<p style="white-space:pre-wrap">🔒 ${esc(it.notas)}</p>` : ""}
+    ${it.notas ? `<p style="white-space:pre-wrap">${ic("cadeado")} ${esc(it.notas)}</p>` : ""}
     ${m ? `<label>Estado nesta mesa</label>
       <div class="chips">${Object.entries(ESTADOS_NPC).map(([k, t]) =>
         `<button class="chip ${(m.estado ?? "vivo") === k ? "ativo" : ""}" data-estado="${k}">${t}</button>`).join("")}</div>` : ""}
@@ -2181,8 +2360,8 @@ function modalVerNpc(id, manterMarcados = false) {
 // 2. O app do mestre copia as receitas para a mesa (os jogadores não
 //    têm o código do acervo, então não conseguem ler lá).
 // 3. O jogador vê só as receitas que a mochila dele já permite e pede.
-// 4. O mestre decide: ✅ Aprovar (troca ingredientes pelo item),
-//    💥 Falhou (ingredientes perdidos) ou ↩ Cancelar (nada muda).
+// 4. O mestre decide: Aprovar (troca ingredientes pelo item),
+//    Falhou (ingredientes perdidos) ou Cancelar (nada muda).
 // =====================================================================
 const textoIngredientes = r => (r.ingredientes ?? []).map(i => i.qtd + "× " + i.nome).join(" + ");
 const textoReceita = r => textoIngredientes(r) + " → " + r.resultado.qtd + "× " + r.resultado.nome;
@@ -2220,7 +2399,7 @@ function modalReceita(rc) {
   const opcoes = (atual, vazio) => `
     ${vazio ? `<option value="">— escolha —</option>` : ""}
     <optgroup label="Equipamentos">${estado.equipamentos.map(e =>
-      `<option value="${esc(e.id)}" ${e.id === atual ? "selected" : ""}>${esc(e.nome)}${e.craft ? " 🔩" : ""}</option>`).join("")}</optgroup>
+      `<option value="${esc(e.id)}" ${e.id === atual ? "selected" : ""}>${esc(e.nome)}${e.craft ? " (craft)" : ""}</option>`).join("")}</optgroup>
     <optgroup label="Arsenal">${estado.armas.map(a =>
       `<option value="${esc(a.id)}" ${a.id === atual ? "selected" : ""}>${esc(a.nome)}</option>`).join("")}</optgroup>`;
   let ingredientes = rc?.ingredientes?.map(i => ({ itemId: i.itemId, qtd: i.qtd })) ?? [{ itemId: "", qtd: 1 }];
@@ -2235,7 +2414,7 @@ function modalReceita(rc) {
       <div class="linha-ing">
         <select>${opcoes(i.itemId, true)}</select>
         <input type="text" inputmode="numeric" value="${i.qtd || ""}" placeholder="qtd">
-        <button type="button" data-tirar-ing="${n}" title="Tirar">✕</button>
+        <button type="button" data-tirar-ing="${n}" title="Tirar" aria-label="Tirar">${ic("x")}</button>
       </div>`).join("");
     caixa.querySelectorAll("[data-tirar-ing]").forEach(b => b.addEventListener("click", () => {
       lerLinhas(caixa);
@@ -2254,7 +2433,7 @@ function modalReceita(rc) {
         <label style="margin:0">Resultado <select id="rc-resultado">${opcoes(rc?.resultado?.itemId, false)}</select></label>
         <label style="margin:0">Quantos saem <input id="rc-qtd" type="text" inputmode="numeric" value="${esc(rc?.resultado?.qtd ?? 1)}"></label>
       </div>
-      <label>Ingredientes <span style="color:var(--mutado)">(🔩 = material de craft)</span></label>
+      <label>Ingredientes</label>
       <div id="rc-ingredientes"></div>
       <button type="button" id="rc-mais">+ Ingrediente</button>
       <label>Nome da receita (opcional) <input id="rc-nome" maxlength="40" placeholder="se vazio, usa o nome do resultado" value="${esc(rc?.nomeProprio ?? "")}"></label>
@@ -2299,15 +2478,15 @@ function renderPedidosMestre() {
   const caixa = $("#m-pedidos");
   if (!caixa) return;
   if (!estado.pedidos.length) { caixa.innerHTML = ""; return; }
-  caixa.innerHTML = `<h2>🔨 Pedidos de crafting</h2>${estado.pedidos.map(p => `
+  caixa.innerHTML = `<h2>${ic("martelo")} Pedidos de crafting</h2>${estado.pedidos.map(p => `
     <div class="card receita">
       <div><b>${esc(p.jogadorNome)}</b> quer fazer <b>${p.resultado.qtd}× ${esc(p.resultado.nome)}</b></div>
       <div class="det">Usa: ${esc(textoIngredientes(p))}</div>
-      ${p.notas ? `<div class="det">📝 ${esc(p.notas)}</div>` : ""}
+      ${p.notas ? `<div class="det">${ic("nota")} ${esc(p.notas)}</div>` : ""}
       <div class="botoes-craft">
-        <button class="primario" data-resolver="aprovado" data-pedido="${esc(p.id)}">✅ Aprovar</button>
-        <button class="perigo" data-resolver="falhou" data-pedido="${esc(p.id)}">💥 Falhou</button>
-        <button data-resolver="cancelado" data-pedido="${esc(p.id)}">↩ Cancelar</button>
+        <button class="primario" data-resolver="aprovado" data-pedido="${esc(p.id)}">${ic("check")} Aprovar</button>
+        <button class="perigo" data-resolver="falhou" data-pedido="${esc(p.id)}">${ic("explosao")} Falhou</button>
+        <button data-resolver="cancelado" data-pedido="${esc(p.id)}">${ic("voltar")} Cancelar</button>
       </div>
     </div>`).join("")}`;
   caixa.querySelectorAll("[data-resolver]").forEach(b => b.addEventListener("click", async () => {
@@ -2337,7 +2516,7 @@ async function resolverPedido(p, status) {
     const consumir = [];
     for (const i of p.ingredientes) {
       const e = inv.find(x => x.itemId === i.itemId);
-      if (!e || e.qtd < i.qtd) { toast(p.jogadorNome + " não tem mais " + i.qtd + "× " + i.nome + ". Use ↩ Cancelar."); return false; }
+      if (!e || e.qtd < i.qtd) { toast(p.jogadorNome + " não tem mais " + i.qtd + "× " + i.nome + ". Use Cancelar."); return false; }
       consumir.push({ itemId: i.itemId, qtd: i.qtd, qtdAtual: e.qtd });
     }
     let entregar = null;
@@ -2348,8 +2527,8 @@ async function resolverPedido(p, status) {
       entregar = { item: { id: it.id, ...copiaParaMochila(g, it) }, qtd: p.resultado.qtd };
     }
     await banco.resolverPedido(estado.mesaId, p.id, status, p.jogadorId, consumir, entregar);
-    toast(status === "aprovado" ? "✅ " + p.jogadorNome + " fez " + p.resultado.qtd + "× " + p.resultado.nome
-                                : "💥 Falhou: " + p.jogadorNome + " perdeu os materiais");
+    toast(status === "aprovado" ? p.jogadorNome + " fez " + p.resultado.qtd + "× " + p.resultado.nome
+                                : "Falhou: " + p.jogadorNome + " perdeu os materiais");
     return true;
   } catch (erro) {
     console.error(erro);
@@ -2448,7 +2627,7 @@ function modalEnviarDoAcervo(gaveta, it) {
 // Criar ou editar um monstro. aoSalvar(id, dados) roda depois de salvar
 // (o combate usa para já colocar o monstro na luta); aoCancelar, se desistir.
 function modalMonstro(monstro, aoSalvar, aoCancelar) {
-  if (!estado.acervo) return toast("Abra seu acervo na aba 📚 Acervo primeiro.");
+  if (!estado.acervo) return toast("Abra seu acervo na aba Acervo primeiro.");
   const editando = !!monstro;
   abrirModal(`
     <h3>${editando ? "Editar monstro" : "Novo monstro"}</h3>
@@ -2508,10 +2687,16 @@ function modalMonstro(monstro, aoSalvar, aoCancelar) {
 function renderVida(eu) {
   const pv = eu?.pv ?? 0, pvMax = eu?.pvMax ?? 0;
   const e = estadoVida(pv, pvMax);
-  $("#j-pv").textContent = pvMax ? pv + " / " + pvMax : "—";
+  $("#j-pv").innerHTML = pvMax ? `${pv}<small> / ${pvMax}</small>` : "—";
   const barra = $("#j-pv-barra");
   barra.style.width = e.fracao * 100 + "%";
   barra.className = e.classe;
+  // Monitor cardíaco: o ritmo acelera quando a vida cai; com 0 PV, linha reta
+  const PILULA = { Ileso: "Estável", Ferido: "Ferido", "Crítico": "Crítico", Derrubado: "Caído" };
+  const pilula = $("#j-pv-status");
+  pilula.textContent = pvMax ? (PILULA[e.texto] ?? e.texto) : "Sem PV";
+  pilula.className = "pill " + e.classe;
+  $("#j-monitor").className = "monitor " + e.classe + (!pvMax || pv <= 0 ? " parado" : "");
   const campo = $("#j-pvmax");
   if (document.activeElement !== campo) campo.value = pvMax || "";
 }
@@ -2545,7 +2730,7 @@ function renderCombateJogador() {
 
   caixa.innerHTML = `
     <div class="card combate">
-      <div class="combate-topo"><strong>⚔️ Combate · Rodada ${c.rodada}</strong></div>
+      <div class="combate-topo"><strong>${ic("espadas")} Combate · Rodada ${c.rodada}</strong></div>
       <div class="vez ${minhaVez ? "minha" : ""}">${minhaVez ? "Sua vez!" : "Vez de: <b>" + esc(vez ? nomeDe(vez) : "—") + "</b>"}${textoDepois}</div>
       ${c.ordem.map(pid => {
         const p = c.participantes[pid];
@@ -2562,7 +2747,7 @@ function renderCombateJogador() {
           <div class="part ${atual}">
             <span class="ini">${esc(p.iniciativa)}</span>
             <div class="meio">
-              <div class="nome">🎒 ${esc(nome)}${pid === meuId ? " (você)" : ""}</div>
+              <div class="nome">${ic("pessoa", 15)} ${esc(nome)}${pid === meuId ? " (você)" : ""}</div>
               <div class="det">${pv}${pvMax ? " / " + pvMax : ""} PV · ${e.texto}</div>
               ${htmlBarraVida(pv, pvMax)}
             </div>
@@ -2577,6 +2762,8 @@ function renderCombateJogador() {
 // =====================================================================
 async function iniciarJogador() {
   mostrarTela("tela-jogador");
+  mostrarPainel("mochila");
+  ["arquivos", "pessoas", "craft"].forEach(n => marcarSelo(n, false));
   $("#j-mesa").textContent = "Mesa " + estado.mesaNome;
   $("#j-nome").textContent = estado.jogadorNome;
   await banco.registrarJogador(estado.mesaId, estado.jogadorId, estado.jogadorNome);
@@ -2586,7 +2773,11 @@ async function iniciarJogador() {
   estado.pararDeOuvir.push(banco.ouvirDocumentos(estado.mesaId, estado.jogadorId, docs => {
     if (docsAnteriores)
       for (const d of docs)
-        if (!docsAnteriores.has(d.docId)) { toast("📄 Novo documento: " + d.nome); navigator.vibrate?.(200); }
+        if (!docsAnteriores.has(d.docId)) {
+          toast("Novo documento: " + d.nome);
+          navigator.vibrate?.(200);
+          if (estado.painel !== "arquivos") marcarSelo("arquivos", true);
+        }
     docsAnteriores = new Set(docs.map(d => d.docId));
     estado.documentos = docs.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     renderDocumentos();
@@ -2602,9 +2793,9 @@ async function iniciarJogador() {
     for (const p of lista) {
       if (p.status === "pendente") continue;
       const nome = p.resultado.qtd + "× " + p.resultado.nome;
-      const msg = p.status === "aprovado" ? "✅ Craft aprovado: " + nome
-        : p.status === "falhou" ? "💥 O craft de " + p.resultado.nome + " falhou. Os materiais se perderam."
-        : "↩ O mestre cancelou o pedido: " + p.resultado.nome;
+      const msg = p.status === "aprovado" ? "Craft aprovado: " + nome
+        : p.status === "falhou" ? "O craft de " + p.resultado.nome + " falhou. Os materiais se perderam."
+        : "O mestre cancelou o pedido: " + p.resultado.nome;
       // Espera um pouquinho para este aviso aparecer depois do "Você recebeu..."
       setTimeout(() => toast(msg), 400);
       navigator.vibrate?.(p.status === "falhou" ? [200, 100, 200] : 200);
@@ -2622,7 +2813,10 @@ async function iniciarJogador() {
     const meus = lista.filter(n => n.conhecem?.[eu]);
     if (avisosVistos) {
       const novo = meus.find(n => n.aviso?.[eu] && n.aviso[eu] !== avisosVistos.get(n.id));
-      if (novo) mostrarNpc(novo, true);
+      if (novo) {
+        mostrarNpc(novo, true);
+        if (estado.painel !== "pessoas") marcarSelo("pessoas", true);
+      }
       for (const n of meus) {
         const antes = estadosVistos.get(n.id), agora = n.estado ?? "vivo";
         if (antes && antes !== agora) toast(n.nome + ": " + ESTADOS_NPC[agora]);
@@ -2641,7 +2835,7 @@ async function iniciarJogador() {
     if (extratoAnterior)
       for (const x of ex)
         if (!extratoAnterior.has(chave(x)) && x.valor > 0 && x.por !== estado.jogadorNome) {
-          toast("💳 +" + x.valor + " créditos" + (x.motivo ? " · " + x.motivo : ""));
+          toast("+" + x.valor + " créditos" + (x.motivo ? " · " + x.motivo : ""));
           navigator.vibrate?.(200);
         }
     extratoAnterior = new Set(ex.map(chave));
@@ -2668,7 +2862,7 @@ async function iniciarJogador() {
   estado.pararDeOuvir.push(banco.ouvirCombate(estado.mesaId, c => {
     const meuId = "j_" + estado.jogadorId;
     if (c && c.turno === meuId && turnoAnterior !== meuId) {
-      toast("⚔️ Sua vez!");
+      toast("Sua vez!");
       navigator.vibrate?.([200, 100, 200]);
     }
     turnoAnterior = c?.turno ?? null;
@@ -2733,13 +2927,37 @@ function renderCarga() {
   }
 }
 
+// Abas do jogador (barra de baixo)
+function mostrarPainel(nome) {
+  estado.painel = nome;
+  document.querySelectorAll("#tela-jogador [data-painel]").forEach(p => p.classList.toggle("oculto", p.dataset.painel !== nome));
+  document.querySelectorAll("#j-nav [data-ir]").forEach(b => b.classList.toggle("ativo", b.dataset.ir === nome));
+  if (nome === "arquivos" || nome === "pessoas") marcarSelo(nome, false);
+  window.scrollTo(0, 0);
+}
+// Selo na aba: true = bolinha de "novo"; número = contador; false/0 = some
+function marcarSelo(nome, valor) {
+  const s = $(`#j-nav [data-ir="${nome}"] .selo`);
+  if (!s) return;
+  s.textContent = typeof valor === "number" && valor > 0 ? valor : "";
+  s.classList.toggle("oculto", !valor);
+}
+document.querySelectorAll("#j-nav [data-ir]").forEach(b => b.addEventListener("click", () => mostrarPainel(b.dataset.ir)));
+
+// Mochila em grade. Tocar numa casa mostra o item embaixo (como na maleta
+// do Resident Evil). A grade é só o visual: o limite continua sendo o peso.
 function renderMochila() {
   const caixa = $("#j-inventario");
-  if (!estado.inventario.length) {
+  const inv = estado.inventario;
+  $("#j-qtd-itens").textContent = inv.length ? inv.length + (inv.length === 1 ? " item" : " itens") : "";
+  if (!inv.length) {
+    estado.itemSel = null;
     caixa.innerHTML = `<p class="vazio">Sua mochila está vazia. O mestre vai te mandar itens durante o jogo.</p>`;
     return;
   }
-  const emoji = e => e.categoria === "arma" ? (e.tipo === "fogo" ? "🔫" : "🗡️") : "📦";
+  if (!inv.some(e => e.itemId === estado.itemSel)) estado.itemSel = inv[0].itemId;
+  const icone = e => e.categoria === "arma" ? (e.tipo === "fogo" ? "pistola" : "faca") : "caixa";
+  const largo = e => e.categoria === "arma" && e.tamanho === "grande";   // arma grande ocupa 2 casas (só visual)
   const linhaArma = e => e.categoria === "arma"
     ? `<div class="det">${[TAMANHOS[e.tamanho], e.tipo === "fogo" ? "De fogo" : "Branca", textoDano(e.dano)].filter(Boolean).join(" · ")}</div>` : "";
   const ehFogo = e => e.categoria === "arma" && e.tipo === "fogo";
@@ -2747,20 +2965,36 @@ function renderMochila() {
   const municaoDe = e => estado.inventario.find(x => x.itemId === e.municaoId)?.qtd ?? 0;
   const linhaMunicao = e => ehFogo(e) && e.municaoId
     ? `<div class="det">Munição (${esc(e.municaoNome || "—")}): <b>${municaoDe(e)}</b></div>` : "";
-  caixa.innerHTML = estado.inventario.map(e => `
-    <div class="linha-item">
-      <div data-ver="${esc(e.itemId)}">${htmlFoto(e.foto, "foto", emoji(e))}</div>
+  let casas = 0;
+  const slots = inv.map(e => {
+    casas += largo(e) ? 2 : 1;
+    return `<button class="slot ${largo(e) ? "largo" : ""} ${e.itemId === estado.itemSel ? "sel" : ""}" data-sel="${esc(e.itemId)}" aria-label="${esc(e.nome)}, ${e.qtd}">
+      ${e.foto ? `<span class="foto-slot" style="background-image:url('${e.foto}')"></span>` : `<span class="nm">${esc(e.nome)}</span>${ic(icone(e))}`}
+      ${e.qtd > 1 ? `<span class="qt">${e.qtd}</span>` : ""}</button>`;
+  }).join("");
+  // Casas vazias completam a última fileira (mínimo de 2 fileiras)
+  const vazias = Math.max(8, Math.ceil(casas / 4) * 4) - casas;
+  const e = inv.find(x => x.itemId === estado.itemSel);
+  caixa.innerHTML = `
+    <div class="mochila-grade">${slots}${'<div class="slot-vazio"></div>'.repeat(vazias)}</div>
+    <div class="detalhe">
+      <div data-ver="${esc(e.itemId)}">${htmlFoto(e.foto, "foto mini-foto", icone(e))}</div>
       <div class="meio">
         <div class="nome">${esc(e.nome)}</div>
         ${linhaArma(e)}
         ${linhaMunicao(e)}
         <div class="det">${e.qtd}× · ${kg(e.peso)} cada · total ${kg(e.peso * e.qtd)}</div>
       </div>
-      <div style="display:flex; flex-direction:column; gap:6px">
-        ${ehFogo(e) ? `<button data-atirar="${esc(e.itemId)}" class="primario pequeno" title="Gasta 1 munição">Atirar</button>` : ""}
-        <button data-largar="${esc(e.itemId)}" title="Largar 1">−</button>
+      <div class="bts">
+        ${ehFogo(e) ? `<button data-atirar="${esc(e.itemId)}" class="primario pequeno" title="Gasta 1 munição">${ic("alvo")} Atirar</button>` : ""}
+        <button data-largar="${esc(e.itemId)}" title="Largar 1">${ic("menos")} Largar</button>
       </div>
-    </div>`).join("");
+    </div>`;
+
+  caixa.querySelectorAll("[data-sel]").forEach(b => b.addEventListener("click", () => {
+    estado.itemSel = b.dataset.sel;
+    renderMochila();
+  }));
 
   caixa.querySelectorAll("[data-largar]").forEach(b => b.addEventListener("click", () => {
     const e = estado.inventario.find(x => x.itemId === b.dataset.largar);
@@ -2776,7 +3010,7 @@ function renderMochila() {
       return toast("Sem munição!");
     }
     banco.alterarQtd(estado.mesaId, estado.jogadorId, mun.itemId, -1, mun.qtd);
-    toast("💥 Bang! Restam " + (mun.qtd - 1));
+    toast("Bang! Restam " + (mun.qtd - 1));
   }));
   caixa.querySelectorAll("[data-ver]").forEach(d => d.addEventListener("click", () => {
     const e = estado.inventario.find(x => x.itemId === d.dataset.ver);
@@ -2802,16 +3036,21 @@ function renderCraft() {
     pedidoDe(r.id) || (r.ingredientes?.length && r.ingredientes.every(i => tenho(i.itemId) >= i.qtd)));
   // Pedidos de receitas que o mestre apagou continuam aparecendo até ele decidir
   const orfaos = estado.meusPedidos.filter(p => !(estado.receitasMesa ?? []).some(r => r.id === p.receitaId));
-  if (!receitas.length && !orfaos.length) { caixa.innerHTML = ""; return; }
+  // Contador na aba Craft: receitas que dá para pedir agora
+  marcarSelo("craft", receitas.filter(r => !pedidoDe(r.id)).length);
+  if (!receitas.length && !orfaos.length) {
+    caixa.innerHTML = `<p class="vazio">Nada para fazer com o que você tem agora. Quando a mochila tiver os materiais de uma receita, ela aparece aqui.</p>`;
+    return;
+  }
   const cartao = (r, p) => `
     <div class="card receita">
       <div><b>${esc(r.nome)}</b>${r.nome !== r.resultado.nome || r.resultado.qtd > 1 ? ` <span style="color:var(--mutado)">→ ${r.resultado.qtd}× ${esc(r.resultado.nome)}</span>` : ""}</div>
       <div class="det">Usa: ${esc(textoIngredientes(r))}</div>
-      ${r.notas ? `<div class="det">📝 ${esc(r.notas)}</div>` : ""}
-      ${p ? `<div class="carga-linha" style="margin-top:10px"><span>⏳ Esperando o mestre</span><button data-desistir="${esc(p.id)}">Desistir</button></div>`
+      ${r.notas ? `<div class="det">${ic("nota")} ${esc(r.notas)}</div>` : ""}
+      ${p ? `<div class="carga-linha" style="margin-top:10px"><span style="display:flex; align-items:center; gap:6px">${ic("ampulheta")} Esperando o mestre</span><button data-desistir="${esc(p.id)}">Desistir</button></div>`
           : `<button class="primario" style="margin-top:10px" data-pedir="${esc(r.id)}">Pedir ao mestre</button>`}
     </div>`;
-  caixa.innerHTML = `<h2>🔨 Dá para fazer</h2>
+  caixa.innerHTML = `
     ${receitas.map(r => cartao(r, pedidoDe(r.id))).join("")}
     ${orfaos.map(p => cartao({ ...p, nome: p.resultado.nome }, p)).join("")}`;
   caixa.querySelectorAll("[data-pedir]").forEach(b => b.addEventListener("click", async () => {
@@ -2845,7 +3084,7 @@ function renderNpcsJogador() {
   }
   caixa.innerHTML = `<div class="grade">${estado.npcsConhecidos.map(n => `
     <button class="item-card ${n.estado === "morto" ? "npc-morto" : ""}" data-npc="${esc(n.id)}">
-      ${htmlFoto(n.foto, "foto", "🧑")}
+      ${htmlFoto(n.foto, "foto", "pessoa")}
       <div class="info"><div class="nome">${esc(n.nome)}</div>
         <div class="peso">${esc([n.funcao, n.estado && n.estado !== "vivo" ? ESTADOS_NPC[n.estado] : ""].filter(Boolean).join(" · "))}</div></div>
     </button>`).join("")}</div>`;
@@ -2862,7 +3101,7 @@ function mostrarNpc(n, apresentacao) {
   abrirModal(`
     <div class="apresentacao ${n.estado === "morto" ? "npc-morto" : ""}">
       ${apresentacao ? `<div class="rotulo">Você conheceu</div>` : ""}
-      ${n.foto ? `<img class="foto-grande" src="${n.foto}" alt="">` : `<div class="sem-foto">🧑</div>`}
+      ${n.foto ? `<img class="foto-grande" src="${n.foto}" alt="">` : `<div class="sem-foto">${ic("pessoa")}</div>`}
       <h3>${esc(n.nome)}</h3>
       ${n.funcao ? `<div style="color:var(--mutado)">${esc(n.funcao)}</div>` : ""}
       ${est ? `<div style="margin-top:6px"><b>${est}</b></div>` : ""}
@@ -2881,8 +3120,8 @@ function renderDocumentos() {
   }
   caixa.innerHTML = `<div class="grade">${estado.documentos.map(d => `
     <button class="item-card" data-doc="${esc(d.docId)}">
-      ${htmlFoto(d.foto, "foto", "📄")}
-      <div class="info"><div class="nome">${esc(d.nome)}</div>${d.pasta ? `<div class="peso">📁 ${esc(d.pasta)}</div>` : ""}</div>
+      ${htmlFoto(d.foto, "foto", "doc")}
+      <div class="info"><div class="nome">${esc(d.nome)}</div>${d.pasta ? `<div class="peso">${ic("pasta", 14)} ${esc(d.pasta)}</div>` : ""}</div>
     </button>`).join("")}</div>`;
   caixa.querySelectorAll("[data-doc]").forEach(b => b.addEventListener("click", () => {
     const d = estado.documentos.find(x => x.docId === b.dataset.doc);
@@ -2909,8 +3148,16 @@ function htmlExtrato(lista) {
 function renderCarteira() {
   const eu = estado.jogadores.find(j => j.id === estado.jogadorId);
   $("#j-creditos").textContent = textoCreditos(eu?.creditos);
-  $("#j-extrato").innerHTML = htmlExtrato(estado.extrato.slice(0, 5));
+  // No painel aparece só a última movimentação; o resto fica no Extrato
+  const x = estado.extrato[0];
+  $("#j-extrato").textContent = x ? "Última: " + (x.valor > 0 ? "+" : "") + x.valor + (x.motivo ? " · " + x.motivo : "") : "Nenhuma movimentação";
 }
+$("#cr-extrato").addEventListener("click", () => abrirModal(`
+  <h3>${ic("moedas")} Extrato</h3>
+  <div style="color:var(--mutado)">Saldo: ${textoCreditos(meuSaldo())}</div>
+  <div style="margin-top:8px">${htmlExtrato(estado.extrato)}</div>
+  <div class="acoes"><button id="ex-fechar">Fechar</button></div>`,
+  cx => $("#ex-fechar", cx).addEventListener("click", fecharModal)));
 
 // Janela de créditos: valor, motivo e os botões pedidos.
 // Cada botão tem uma ação(valor, motivo, caixa, botao); se ela devolver false, a janela fica aberta.
@@ -2981,7 +3228,7 @@ $("#cr-transferir").addEventListener("click", () => {
 function modalVerDocumento(d) {
   abrirModal(`
     <h3>${esc(d.nome)}</h3>
-    ${d.pasta ? `<div style="color:var(--mutado)">📁 ${esc(d.pasta)}</div>` : ""}
+    ${d.pasta ? `<div style="color:var(--mutado); display:flex; align-items:center; gap:6px">${ic("pasta", 16)} ${esc(d.pasta)}</div>` : ""}
     ${d.foto ? `<div class="doc-zoom"><img src="${d.foto}" alt=""></div>
       <p class="vazio" style="text-align:center">Toque na imagem para aproximar ou afastar</p>`
       : `<p class="vazio">Documento sem imagem.</p>`}
@@ -3030,7 +3277,7 @@ function abrirCalculadora() {
   const ehJogador = estado.papel === "jogador";
 
   abrirModal(`
-    <h3>🧮 Calculadora</h3>
+    <h3>${ic("calc")} Calculadora</h3>
     <div style="color:var(--mutado); font-size:.9rem">Regras do D&D 5e. Os números ficam salvos neste aparelho.</div>
     <div class="carga-linha" style="margin-top:12px">
       <label class="cap">Nível <input id="cl-nivel" type="text" inputmode="numeric" value="${c.nivel}"></label>
@@ -3117,7 +3364,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-14-calc";
+const VERSAO_APP = "2026-12-14-visual";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
@@ -3133,7 +3380,7 @@ function mostrarFaixaVersao(nova) {
   const faixa = document.createElement("button");
   faixa.id = "faixa-versao";
   faixa.className = "faixa-versao";
-  faixa.textContent = "🔄 Nova versão do app. Toque para atualizar";
+  faixa.innerHTML = ic("atualizar") + " Nova versão do app. Toque para atualizar";
   faixa.addEventListener("click", () => {
     // Lembra a mesa aberta para entrar de novo sozinho depois de recarregar
     if (estado.mesaId)
