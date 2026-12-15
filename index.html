@@ -1452,7 +1452,45 @@ function renderJogadoresMestre() {
     `<button class="chip com-foto ${j.id === estado.selecionado ? "ativo" : ""}" data-id="${esc(j.id)}">${htmlAvatar(j.foto, 26)}${esc(j.nome)}</button>`
   ).join("");
   caixa.querySelectorAll(".chip").forEach(b =>
-    b.addEventListener("click", () => selecionarJogador(b.dataset.id)));
+    b.addEventListener("click", () => {
+      // Dois toques seguidos no mesmo nome (até 0,4 s) abrem a opção de expulsar
+      const agora = Date.now(), ultimo = estado.ultimoToqueChip;
+      estado.ultimoToqueChip = { id: b.dataset.id, quando: agora };
+      if (ultimo?.id === b.dataset.id && agora - ultimo.quando < 400) {
+        estado.ultimoToqueChip = null;
+        const j = estado.jogadores.find(x => x.id === b.dataset.id);
+        if (j) modalExpulsar(j);
+        return;
+      }
+      selecionarJogador(b.dataset.id);
+    }));
+}
+
+// Expulsar: toque duplo no nome do jogador (fica escondido de propósito)
+function modalExpulsar(jogador) {
+  abrirModal(`
+    <h3>${ic("sair")} Expulsar ${esc(jogador.nome)}?</h3>
+    <p>O personagem sai da mesa e some da tela dele.</p>
+    <p class="vazio">Apaga mochila, documentos, créditos, extrato, vida, foto e título dele nesta mesa. Não dá para desfazer. Se ele entrar de novo, começa do zero.</p>
+    <div class="acoes">
+      <button id="ex-sim" class="perigo">Expulsar</button>
+      <button id="ex-nao">Cancelar</button>
+    </div>`, cx => {
+    $("#ex-nao", cx).addEventListener("click", fecharModal);
+    $("#ex-sim", cx).addEventListener("click", async e => {
+      e.target.disabled = true;
+      try {
+        await apagarPersonagem(estado.mesaId, jogador.id, estado.combate);
+        estado.selecionado = null;
+        fecharModal();
+        toast("Expulso da mesa: " + jogador.nome);
+      } catch (erro) {
+        console.error(erro);
+        e.target.disabled = false;
+        toast("Não deu para expulsar. Veja sua conexão.");
+      }
+    });
+  });
 }
 
 function renderResumo() {
@@ -1485,8 +1523,7 @@ function renderResumo() {
       <div class="mini">
         <span>${ic("doc")} ${esc(d.nome)}</span>
         <button data-tirar-doc="${esc(d.docId)}" title="Retirar documento" aria-label="Retirar documento">${ic("x")}</button>
-      </div>`).join("")}
-    <button data-expulsar class="perigo" style="width:100%; margin-top:12px">${ic("sair")} Expulsar da mesa</button>`;
+      </div>`).join("")}`;
 
   caixa.querySelectorAll("[data-tirar]").forEach(b => b.addEventListener("click", () => {
     const e = inv.find(x => x.itemId === b.dataset.tirar);
@@ -1495,29 +1532,6 @@ function renderResumo() {
   caixa.querySelectorAll("[data-tirar-doc]").forEach(b => b.addEventListener("click", () =>
     banco.removerDocumento(estado.mesaId, jogador.id, b.dataset.tirarDoc)));
   caixa.querySelector("[data-titulo]")?.addEventListener("click", () => modalDarTitulo(jogador));
-  caixa.querySelector("[data-expulsar]").addEventListener("click", () => abrirModal(`
-    <h3>${ic("sair")} Expulsar ${esc(jogador.nome)}?</h3>
-    <p>O personagem sai da mesa e some da tela dele.</p>
-    <p class="vazio">Apaga mochila, documentos, créditos, extrato, vida, foto e título dele nesta mesa. Não dá para desfazer. Se ele entrar de novo, começa do zero.</p>
-    <div class="acoes">
-      <button id="ex-sim" class="perigo">Expulsar</button>
-      <button id="ex-nao">Cancelar</button>
-    </div>`, cx => {
-    $("#ex-nao", cx).addEventListener("click", fecharModal);
-    $("#ex-sim", cx).addEventListener("click", async e => {
-      e.target.disabled = true;
-      try {
-        await apagarPersonagem(estado.mesaId, jogador.id, estado.combate);
-        estado.selecionado = null;
-        fecharModal();
-        toast("Expulso da mesa: " + jogador.nome);
-      } catch (erro) {
-        console.error(erro);
-        e.target.disabled = false;
-        toast("Não deu para expulsar. Veja sua conexão.");
-      }
-    });
-  }));
   caixa.querySelector("[data-ver-foto]")?.addEventListener("click", () => abrirModal(`
     <h3>${ic("pessoa")} ${esc(jogador.nome)}</h3>
     <img class="foto-grande" src="${jogador.foto}" alt="">
@@ -3843,7 +3857,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-14-expulsar";
+const VERSAO_APP = "2026-12-14-expulsar-discreto";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
