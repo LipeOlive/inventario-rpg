@@ -134,6 +134,25 @@
   .drop-ed { padding: 8px 0 10px; border-top: 1px dashed #3a3726; }
   .bt-drop { padding: 5px 9px; font-size: .82rem; flex-shrink: 0; }
   .bt-drop.tem { border-color: var(--destaque); color: var(--destaque-texto); }
+  /* Puzzles */
+  .terminal { position: relative; overflow: hidden; background: #070d07; border: 2px solid #26422a; border-radius: 6px; padding: 18px 12px; margin-top: 8px;
+    font-family: ui-monospace, Menlo, Consolas, monospace; color: #7fe07f; text-align: center; letter-spacing: 1px;
+    box-shadow: inset 0 0 40px rgba(0,0,0,.9); text-shadow: 0 0 6px rgba(127,224,127,.45); }
+  .terminal .digitos { font-size: 2.2rem; letter-spacing: .35em; margin-top: 8px; }
+  .terminal.erro { color: #ff6b5a; border-color: #7a2a22; text-shadow: 0 0 6px rgba(255,107,90,.5); animation: tremer .3s; }
+  .terminal.ok, .pz-porta.ok { color: #a8ffa8; border-color: #4fbf4f; box-shadow: inset 0 0 40px rgba(0,0,0,.9), 0 0 22px rgba(80,200,80,.4); }
+  @keyframes tremer { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+  .aviso-term { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 12px;
+    background: rgba(40,8,6,.96); color: #ffb4a8; text-shadow: none; animation: sumir 2.8s forwards; }
+  @keyframes sumir { 0%, 82% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+  .teclado { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+  .teclado button { height: 54px; font-family: var(--fonte-titulo); font-size: 1.6rem; padding: 0; }
+  .teclado button.primario { width: auto; }
+  .pz-porta { text-align: center; padding: 22px 10px; margin-top: 8px; background: var(--card-2); border: 2px solid var(--borda); border-radius: 6px;
+    color: var(--titulo); font-family: var(--fonte-titulo); font-size: 1.4rem; letter-spacing: 3px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .pz-trancado { margin-top: 12px; padding: 10px 12px; border: 1px dashed #7a2a22; border-radius: 4px; color: var(--perigo-texto); display: flex; align-items: center; gap: 8px; }
+  .pz-folha { margin-top: 8px; }
+  .pz-folha canvas, .pz-folha img { display: block; width: 100%; border-radius: 4px; touch-action: none; }
   .chip.com-foto { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 5px; }
   .titulo-linha { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .titulo-linha h2 { margin-bottom: 10px; }
@@ -404,6 +423,7 @@
     <div id="aba-mesa">
 
     <div id="m-pedidos"></div>
+    <div id="m-puzzles"></div>
     <div id="m-combate"></div>
 
     <h2>Jogadores</h2>
@@ -474,6 +494,7 @@
 
     <div data-painel="arquivos" class="oculto">
       <h2>Arquivos</h2>
+      <div id="j-puzzles"></div>
       <div id="j-documentos"></div>
     </div>
     <div data-painel="pessoas" class="oculto">
@@ -651,7 +672,9 @@ const ICONES = {
   lista: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
   alvo: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
   seta: '<path d="M5 12h14M13 6l6 6-6 6"/>',
-  coroa: '<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/><path d="M5 16h14"/>'
+  coroa: '<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/><path d="M5 16h14"/>',
+  terminal: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M7 9l3 2-3 2M12 14h4M9 21h6M12 17v4"/>',
+  porta: '<path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3 21h18"/><circle cx="14.5" cy="12.5" r="1" fill="currentColor"/>'
 };
 const ic = (nome, tam) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${tam ? ` style="width:${tam}px;height:${tam}px"` : ""}>${ICONES[nome] ?? ICONES.caixa}</svg>`;
 // Troca os <span data-ic="..."> do HTML pelos desenhos
@@ -925,6 +948,31 @@ function criarBancoLocal() {
       gravar(b);
     },
 
+    // --- Puzzles liberados nesta mesa ---
+    ouvirPuzzles: (m, cb) =>
+      ouvir(b => Object.entries(mesa(b, m).puzzles ?? {}).map(([id, d]) => ({ id, ...d })), cb),
+    async liberarPuzzle(m, dados) {
+      const b = lerBanco(), ms = mesa(b, m);
+      (ms.puzzles ??= {})[novoId()] = dados;
+      gravar(b);
+    },
+    async atualizarPuzzle(m, id, campos) {
+      const b = lerBanco(), p = mesa(b, m).puzzles?.[id];
+      if (!p) return;
+      for (const [k, v] of Object.entries(campos)) {
+        const partes = k.split(".");
+        let alvo = p;
+        partes.slice(0, -1).forEach(x => alvo = (alvo[x] ??= {}));
+        alvo[partes.at(-1)] = v;
+      }
+      gravar(b);
+    },
+    async apagarPuzzle(m, id) {
+      const b = lerBanco();
+      delete mesa(b, m).puzzles?.[id];
+      gravar(b);
+    },
+
     // --- Documentos recebidos por um jogador ---
     ouvirDocumentos: (m, id, cb) =>
       ouvir(b => Object.entries(mesa(b, m).jogadores[id]?.documentos ?? {}).map(([docId, d]) => ({ docId, ...d })), cb),
@@ -1163,6 +1211,12 @@ async function criarBancoFirebase() {
     apagarDoAcervo: (ac, gaveta, id) => fs.deleteDoc(fs.doc(db, "acervos", ac, gaveta, id)),
 
     // --- Documentos recebidos: mesas/{mesa}/jogadores/{id}/documentos/{docId} ---
+    // --- Puzzles: mesas/{mesa}/puzzles/{id} ---
+    ouvirPuzzles: (m, cb) =>
+      fs.onSnapshot(col(m, "puzzles"), snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))), erro),
+    liberarPuzzle: (m, dados) => fs.addDoc(col(m, "puzzles"), dados),
+    atualizarPuzzle: (m, id, campos) => fs.updateDoc(ref(m, "puzzles", id), campos),
+    apagarPuzzle: (m, id) => fs.deleteDoc(ref(m, "puzzles", id)),
     ouvirDocumentos: (m, id, cb) =>
       fs.onSnapshot(col(m, "jogadores", id, "documentos"),
         snap => cb(snap.docs.map(d => ({ docId: d.id, ...d.data() }))), erro),
@@ -1435,6 +1489,27 @@ function iniciarMestre() {
     renderAcervo();
     renderResumo();
     atualizarNpcAberto();
+  }));
+
+  // Puzzles liberados: card de pendentes, aviso quando resolvem ou quando o terminal trava
+  let puzzlesVistos = null;
+  const mesaPz = estado.mesaId;
+  estado.puzzlesMesa = [];
+  estado.pararDeOuvir.push(banco.ouvirPuzzles(mesaPz, l => {
+    for (const p of l) {
+      const antes = puzzlesVistos?.get(p.id);
+      if (p.status === "resolvido") {
+        if (antes && antes.status === "pendente") { toast("Puzzle resolvido por " + (p.resolvidoPor ?? "alguém") + ": " + p.nome); navigator.vibrate?.(200); }
+        // A recompensa já foi entregue: apaga depois de um tempo (os jogadores recebem o aviso antes)
+        if (!estado.apagandoPuzzle?.has(p.id)) {
+          (estado.apagandoPuzzle ??= new Set()).add(p.id);
+          setTimeout(() => banco.apagarPuzzle(mesaPz, p.id).catch(() => {}), 15000);
+        }
+      } else if (antes && !antes.travado && p.travado) toast("Terminal travou: " + p.nome);
+    }
+    puzzlesVistos = new Map(l.map(p => [p.id, { status: p.status, travado: p.travado }]));
+    estado.puzzlesMesa = l;
+    renderPuzzlesMestre();
   }));
 }
 
@@ -2299,7 +2374,7 @@ function usarAcervo(codigo) {
   estado.pararMonstros?.();
   estado.pararMonstros = null;
   estado.monstros = []; estado.armas = []; estado.equipamentos = []; estado.documentosAcervo = [];
-  estado.npcs = []; estado.conexoes = {}; estado.receitasAcervo = null; estado.titulosAcervo = [];
+  estado.npcs = []; estado.conexoes = {}; estado.receitasAcervo = null; estado.titulosAcervo = []; estado.puzzlesAcervo = [];
   if (estado.acervo) {
     const porNome = lista => lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     const paradas = [
@@ -2309,7 +2384,8 @@ function usarAcervo(codigo) {
       banco.ouvirAcervo(estado.acervo, "documentos", l => { estado.documentosAcervo = porNome(l); renderAcervo(); }),
       banco.ouvirAcervo(estado.acervo, "npcs", l => { estado.npcs = porNome(l); sincronizarNpcs(); renderAcervo(); atualizarNpcAberto(); }),
       banco.ouvirAcervo(estado.acervo, "receitas", l => { estado.receitasAcervo = porNome(l); sincronizarReceitas(); renderAcervo(); }),
-      banco.ouvirAcervo(estado.acervo, "titulos", l => { estado.titulosAcervo = porNome(l); sincronizarTitulos(); renderAcervo(); })
+      banco.ouvirAcervo(estado.acervo, "titulos", l => { estado.titulosAcervo = porNome(l); sincronizarTitulos(); renderAcervo(); }),
+      banco.ouvirAcervo(estado.acervo, "puzzles", l => { estado.puzzlesAcervo = porNome(l); renderAcervo(); })
     ];
     // Conexões desta mesa (só faz sentido na tela do mestre, dentro de uma mesa)
     if (estado.papel === "mestre" && estado.mesaId)
@@ -2338,7 +2414,8 @@ const GAVETAS = [
   { id: "documentos",   icone: "doc",     rotulo: "Arquivos",     titulo: "Armário de arquivos", novo: "+ Novo documento",   lista: () => estado.documentosAcervo },
   { id: "npcs",         icone: "pessoa",  rotulo: "NPCs",         titulo: "NPCs",                novo: "+ Novo NPC",         lista: () => estado.npcs },
   { id: "receitas",     icone: "martelo", rotulo: "Receitas",     titulo: "Receitas de crafting", novo: "+ Nova receita",    lista: () => estado.receitasAcervo ?? [] },
-  { id: "titulos",      icone: "coroa",   rotulo: "Títulos",      titulo: "Títulos",             novo: "+ Novo título",      lista: () => estado.titulosAcervo ?? [] }
+  { id: "titulos",      icone: "coroa",   rotulo: "Títulos",      titulo: "Títulos",             novo: "+ Novo título",      lista: () => estado.titulosAcervo ?? [] },
+  { id: "puzzles",      icone: "terminal", rotulo: "Puzzles",     titulo: "Puzzles",             novo: "+ Novo puzzle",      lista: () => estado.puzzlesAcervo ?? [] }
 ];
 
 // Linha de resumo que aparece embaixo do nome (só o mestre vê o preço)
@@ -2352,6 +2429,7 @@ function resumoItem(gaveta, it) {
   if (gaveta === "equipamentos") return [kg(it.peso), it.craft && "material de craft", preco].filter(Boolean).join(" · ");
   if (gaveta === "receitas") return textoReceita(it);
   if (gaveta === "titulos") return textoTitulo(it);
+  if (gaveta === "puzzles") return textoPuzzle(it);
   if (gaveta === "npcs") {
     const m = estado.npcsMesa.find(n => n.id === it.id);
     const quem = m ? estado.jogadores.filter(j => m.conhecem?.[j.id]).map(j => j.nome) : [];
@@ -2361,7 +2439,7 @@ function resumoItem(gaveta, it) {
   return it.pasta || "Sem pasta";
 }
 
-const iconeDe = (gaveta, it) => gaveta === "titulos" ? "coroa" : gaveta === "receitas" ? "martelo" : gaveta === "npcs" ? "pessoa" : gaveta === "bestiario" ? "zumbi" : gaveta === "armas" ? (it.tipo === "fogo" ? "pistola" : "faca") : gaveta === "documentos" ? "doc" : "caixa";
+const iconeDe = (gaveta, it) => gaveta === "puzzles" ? ICONE_PUZZLE[it.tipo] ?? "terminal" : gaveta === "titulos" ? "coroa" : gaveta === "receitas" ? "martelo" : gaveta === "npcs" ? "pessoa" : gaveta === "bestiario" ? "zumbi" : gaveta === "armas" ? (it.tipo === "fogo" ? "pistola" : "faca") : gaveta === "documentos" ? "doc" : "caixa";
 
 function htmlGaveta(gaveta) {
   const g = GAVETAS.find(x => x.id === gaveta);
@@ -2453,6 +2531,7 @@ function renderAcervo() {
     else if (sub === "npcs") modalVerNpc(it.id);
     else if (sub === "receitas") modalReceita(it);
     else if (sub === "titulos") modalTitulo(it);
+    else if (sub === "puzzles") modalLiberarPuzzle(it);
     else modalEnviarDoAcervo(sub, it);
   }));
   // Retirar NPC que sobrou na mesa (pede dois toques)
@@ -2487,6 +2566,7 @@ function abrirFormulario(gaveta, item) {
   if (gaveta === "npcs") return modalNpc(item);
   if (gaveta === "receitas") return modalReceita(item);
   if (gaveta === "titulos") return modalTitulo(item);
+  if (gaveta === "puzzles") return modalPuzzle(item);
   return modalDocumento(item);
 }
 
@@ -3312,6 +3392,29 @@ async function iniciarJogador() {
     renderCraft();
   }));
 
+  // Puzzles liberados para mim. Quando o mestre libera, o puzzle sobe na tela.
+  let pzVistos = null;
+  estado.meusPuzzles = [];
+  estado.pararDeOuvir.push(banco.ouvirPuzzles(estado.mesaId, lista => {
+    const eu = estado.jogadorId;
+    const meus = lista.filter(p => p.para?.[eu] && !p.desistiu?.[eu]);
+    const pend = meus.filter(p => p.status === "pendente");
+    if (pzVistos) {
+      const novo = pend.find(p => !pzVistos.has(p.id));
+      if (novo) {
+        abrirPuzzle(novo);
+        navigator.vibrate?.(200);
+        if (estado.painel !== "arquivos") marcarSelo("arquivos", true);
+      }
+      for (const p of meus)
+        if (p.status === "resolvido" && pzVistos.get(p.id) === "pendente" && p.resolvidoPor !== estado.jogadorNome)
+          toast("Puzzle resolvido por " + p.resolvidoPor + ": " + p.nome);
+    }
+    pzVistos = new Map(meus.map(p => [p.id, p.status]));
+    estado.meusPuzzles = pend;
+    renderPuzzlesJogador();
+  }));
+
   // NPCs: só os que eu conheço. Quando o mestre apresenta, a foto aparece grande.
   // "aviso" guarda o horário da última apresentação para cada jogador.
   let avisosVistos = null, estadosVistos = null;
@@ -3628,6 +3731,449 @@ function mostrarNpc(n, apresentacao) {
     </div>
     <div class="acoes"><button id="ap-fechar" class="primario">Fechar</button></div>`,
     cx => $("#ap-fechar", cx).addEventListener("click", fecharModal));
+}
+
+// =====================================================================
+// PUZZLES
+// ---------------------------------------------------------------------
+// O mestre cria no acervo (gaveta Puzzles) e libera para os jogadores,
+// como apresenta um NPC. A mesa guarda uma CÓPIA em mesas/{mesa}/puzzles
+// (o código do terminal vai embaralhado, como "hash": o app só confere).
+// Resolvido por um, vale para todos; a recompensa sai sozinha.
+// Cada jogador tem no máximo um puzzle pendente por vez.
+// =====================================================================
+const TIPOS_PUZZLE = { terminal: "Terminal", lapis: "Página do lápis", porta: "Porta / maçaneta" };
+const ICONE_PUZZLE = { terminal: "terminal", lapis: "nota", porta: "porta" };
+const hashCodigo = async c => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("rpg-puzzle:" + c)))]
+  .map(b => b.toString(16).padStart(2, "0")).join("");
+const itensDoAcervo = () => [...(estado.armas ?? []).map(x => ["armas", x]), ...(estado.equipamentos ?? []).map(x => ["equipamentos", x])];
+const textoPuzzle = p => [TIPOS_PUZZLE[p.tipo], p.tipo === "terminal" && p.codigo ? p.codigo.length + " dígitos" : "",
+  p.exige ? "precisa de " + p.exige.nome : "", p.recompensa ? "dá " + textoQtd(p.recompensa.nome, p.recompensa.qtd ?? 1) : ""].filter(Boolean).join(" · ");
+// Pendente para o jogador j: liberado para ele, sem desistência, ainda não resolvido
+const pendentePara = (pz, j) => pz.status === "pendente" && pz.para?.[j] && !pz.desistiu?.[j];
+
+function modalPuzzle(pz) {
+  let fotoAntes = pz?.fotoAntes ?? null, fotoDepois = pz?.fotoDepois ?? null;
+  const itens = itensDoAcervo(), docs = estado.documentosAcervo ?? [];
+  const sel = (v, atual) => v === atual ? "selected" : "";
+  const atualExige = pz?.exige ? pz.exige.gaveta + ":" + pz.exige.itemId : "";
+  const atualRec = pz?.recompensa ? pz.recompensa.gaveta + ":" + pz.recompensa.itemId : "";
+  const opcoesItens = atual => itens.map(([g, x]) => `<option value="${g}:${esc(x.id)}" ${sel(g + ":" + x.id, atual)}>${esc(x.nome)}</option>`).join("");
+  modalFicha({
+    titulo: pz ? "Editar puzzle" : "Novo puzzle",
+    gaveta: "puzzles",
+    item: pz,
+    semFoto: true,
+    camposHtml: `
+      <label>Nome <input id="pz-nome" maxlength="40" placeholder="ex.: Terminal da sala 3" value="${esc(pz?.nome ?? "")}"></label>
+      <label>Tipo <select id="pz-tipo">${Object.entries(TIPOS_PUZZLE).map(([v, t]) => `<option value="${v}" ${sel(v, pz?.tipo ?? "terminal")}>${t}</option>`).join("")}</select></label>
+      <div data-so="terminal">
+        <label>Código (só números) <input id="pz-codigo" type="text" inputmode="numeric" maxlength="8" placeholder="vazio = abre só com o item" value="${esc(pz?.codigo ?? "")}"></label>
+      </div>
+      <div data-so="lapis">
+        <label>Foto sem solução <input id="pz-antes" type="file" accept="image/*"></label>
+        <div id="pz-prev-antes">${fotoAntes ? htmlFoto(fotoAntes, "foto previa") : ""}</div>
+        <label>Foto solucionada <input id="pz-depois" type="file" accept="image/*"></label>
+        <div id="pz-prev-depois">${fotoDepois ? htmlFoto(fotoDepois, "foto previa") : ""}</div>
+        <p class="vazio">Use o mesmo enquadramento nas duas. Quando terminarem de riscar, a solucionada vai para os Documentos de todos.</p>
+      </div>
+      <label>Item exigido <select id="pz-exige"><option value="">Nenhum</option>${opcoesItens(atualExige)}</select></label>
+      <label class="check"><input type="checkbox" id="pz-gasta" ${pz?.gasta === false ? "" : "checked"}> Gasta 1 do item ao concluir</label>
+      <label>Recompensa ao resolver <select id="pz-rec"><option value="">Nenhuma (você narra)</option>
+        ${docs.length ? `<optgroup label="Documentos">${docs.map(x => `<option value="documentos:${esc(x.id)}" ${sel("documentos:" + x.id, atualRec)}>${esc(x.nome)}</option>`).join("")}</optgroup>` : ""}
+        ${itens.length ? `<optgroup label="Itens">${opcoesItens(atualRec)}</optgroup>` : ""}
+      </select></label>
+      <label>Quantidade (se a recompensa for item) <input id="pz-rec-qtd" type="text" inputmode="numeric" value="${esc(pz?.recompensa?.qtd ?? 1)}"></label>
+      <label>Notas (só você vê) <textarea id="pz-notas" maxlength="600">${esc(pz?.notas ?? "")}</textarea></label>`,
+    aoAbrir: caixa => {
+      const mostrar = () => {
+        const t = $("#pz-tipo", caixa).value;
+        caixa.querySelectorAll("[data-so]").forEach(d => d.classList.toggle("oculto", d.dataset.so !== t));
+      };
+      $("#pz-tipo", caixa).addEventListener("change", mostrar);
+      mostrar();
+      const foto = (inp, prev, guardar) => $(inp, caixa).addEventListener("change", async e => {
+        const arq = e.target.files[0];
+        if (!arq) return;
+        try {
+          const f = await comprimirFoto(arq, 900, 0.72);
+          guardar(f);
+          $(prev, caixa).innerHTML = htmlFoto(f, "foto previa");
+        } catch {
+          toast("Não consegui abrir essa imagem. Tente outra.");
+        }
+      });
+      foto("#pz-antes", "#pz-prev-antes", f => fotoAntes = f);
+      foto("#pz-depois", "#pz-prev-depois", f => fotoDepois = f);
+    },
+    lerCampos: caixa => {
+      const nome = valorDe(caixa, "#pz-nome").trim(), tipo = valorDe(caixa, "#pz-tipo");
+      if (!nome) return "Dê um nome ao puzzle.";
+      const listaDe = g => g === "documentos" ? docs : (estado[g] ?? []);
+      const achar = valor => {
+        if (!valor) return null;
+        const [g, ...r] = valor.split(":"), id = r.join(":");
+        const x = listaDe(g).find(i => i.id === id);
+        return x ? { gaveta: g, itemId: id, nome: x.nome } : null;
+      };
+      const exige = achar(valorDe(caixa, "#pz-exige")), rec = achar(valorDe(caixa, "#pz-rec"));
+      const codigo = valorDe(caixa, "#pz-codigo").trim();
+      if (tipo === "terminal") {
+        if (codigo && !/^\d{1,8}$/.test(codigo)) return "O código precisa ter só números (até 8).";
+        if (!codigo && !exige) return "O terminal precisa de um código, de um item exigido ou dos dois.";
+      }
+      if (tipo === "lapis") {
+        if (!fotoAntes || !fotoDepois) return "Escolha as duas fotos (sem solução e solucionada).";
+        if (!exige) return "Escolha o item exigido (por exemplo, o Lápis).";
+      }
+      if (tipo === "porta" && !exige) return "Escolha o item que abre a porta (chave, cartão...).";
+      const q = parseInt(valorDe(caixa, "#pz-rec-qtd"), 10);
+      return {
+        nome, tipo, codigo: tipo === "terminal" ? codigo : "", exige, gasta: $("#pz-gasta", caixa).checked,
+        recompensa: rec ? { ...rec, qtd: q > 0 ? q : 1 } : null,
+        fotoAntes: tipo === "lapis" ? fotoAntes : null, fotoDepois: tipo === "lapis" ? fotoDepois : null,
+        notas: valorDe(caixa, "#pz-notas").trim()
+      };
+    }
+  });
+}
+
+// Cópia que vai para a mesa (os jogadores leem esta; não tem o código, só o hash)
+async function copiaPuzzleMesa(pz) {
+  let recompensa = null;
+  const r = pz.recompensa;
+  if (r) {
+    const it = (r.gaveta === "documentos" ? estado.documentosAcervo : estado[r.gaveta] ?? []).find(x => x.id === r.itemId);
+    if (it) recompensa = r.gaveta === "documentos"
+      ? { tipo: "doc", nome: it.nome, docId: it.id, dados: limpar({ nome: it.nome, foto: it.foto, pasta: it.pasta }) }
+      : { tipo: "item", nome: it.nome, qtd: r.qtd ?? 1, item: limpar({ id: it.id, ...copiaParaMochila(r.gaveta, it) }) };
+  }
+  return {
+    puzzleId: pz.id, nome: pz.nome, tipo: pz.tipo, digitos: pz.codigo?.length ?? 0,
+    codigoHash: pz.codigo ? await hashCodigo(pz.codigo) : null,
+    exige: pz.exige ?? null, gasta: pz.gasta !== false, fotoAntes: pz.fotoAntes ?? null, fotoDepois: pz.fotoDepois ?? null,
+    recompensa, erros: 0, travado: false, desistiu: {}, status: "pendente", liberadoEm: Date.now()
+  };
+}
+
+function modalLiberarPuzzle(pz) {
+  const ocupado = j => (estado.puzzlesMesa ?? []).some(x => pendentePara(x, j.id));
+  const temCodigo = pz.tipo === "terminal" && pz.codigo;
+  abrirModal(`
+    <h3>${ic(ICONE_PUZZLE[pz.tipo])} ${esc(pz.nome)}</h3>
+    <div style="color:var(--mutado)">${esc(textoPuzzle(pz))}</div>
+    ${temCodigo ? `<div class="mini"><span class="rotulo-mut">Código</span><b style="font-family:ui-monospace,monospace; font-size:1.2rem">${esc(pz.codigo)}</b></div>` : ""}
+    ${pz.notas ? `<p style="white-space:pre-wrap">${ic("cadeado")} ${esc(pz.notas)}</p>` : ""}
+    ${!estado.jogadores.length ? `<p class="vazio">Nenhum jogador na mesa.</p>` : `
+      <h2>Liberar para</h2>
+      ${estado.jogadores.map(j => `<label class="check"><input type="checkbox" data-lib="${esc(j.id)}" ${ocupado(j) ? "disabled" : ""}> ${esc(j.nome)}${ocupado(j) ? ` <span style="color:var(--mutado)">(já tem um puzzle pendente)</span>` : ""}</label>`).join("")}
+      ${temCodigo ? `<label>Tentativas <select id="lp-limite"><option value="">Infinitas</option>${[1, 2, 3, 4, 5, 6, 8, 10].map(n => `<option value="${n}">${n}</option>`).join("")}</select></label>` : ""}`}
+    <div class="acoes">
+      ${estado.jogadores.length ? `<button id="lp-liberar" class="primario">Liberar</button>` : ""}
+      <button id="lp-editar">Editar</button>
+      <button id="lp-fechar">Fechar</button>
+    </div>`, cx => {
+    $("#lp-fechar", cx).addEventListener("click", fecharModal);
+    $("#lp-editar", cx).addEventListener("click", () => modalPuzzle(pz));
+    $("#lp-liberar", cx)?.addEventListener("click", async e => {
+      const b = e.currentTarget;
+      const ids = [...cx.querySelectorAll("[data-lib]:checked")].map(c => c.dataset.lib);
+      if (!ids.length) return toast("Marque pelo menos um jogador.");
+      b.disabled = true;
+      try {
+        const dados = await copiaPuzzleMesa(pz);
+        const lim = parseInt($("#lp-limite", cx)?.value, 10);
+        dados.limite = lim > 0 ? lim : null;
+        dados.para = Object.fromEntries(ids.map(j => [j, true]));
+        await banco.liberarPuzzle(estado.mesaId, dados);
+        fecharModal();
+        toast("Puzzle liberado: " + pz.nome);
+      } catch (erro) {
+        console.error(erro);
+        b.disabled = false;
+        toast("Não deu para liberar. Veja sua conexão.");
+      }
+    });
+  });
+}
+
+// Card do mestre: puzzles pendentes (destravar terminal, excluir para todos)
+function renderPuzzlesMestre() {
+  const caixa = $("#m-puzzles");
+  if (!caixa) return;
+  const lista = (estado.puzzlesMesa ?? []).filter(p => p.status === "pendente");
+  if (!lista.length) { caixa.innerHTML = ""; return; }
+  const nomeJ = id => estado.jogadores.find(j => j.id === id)?.nome ?? "?";
+  caixa.innerHTML = `
+    <div class="card" style="margin-top:12px">
+      <div class="titulo-card"><span>${ic("terminal")} Puzzles pendentes</span></div>
+      ${lista.map(p => {
+        const ativos = Object.keys(p.para ?? {}).filter(j => !p.desistiu?.[j]);
+        const desist = Object.keys(p.desistiu ?? {});
+        return `
+        <div class="mini" style="flex-wrap:wrap">
+          <span>${ic(ICONE_PUZZLE[p.tipo])} <b>${esc(p.nome)}</b></span>
+          <span style="display:flex; gap:6px">
+            ${p.travado ? `<button data-pz-destravar="${esc(p.id)}">Destravar</button>` : ""}
+            <button class="perigo" data-pz-excluir="${esc(p.id)}">Excluir</button>
+          </span>
+          <div class="rotulo-mut" style="width:100%; text-transform:none; letter-spacing:.2px">
+            ${ativos.length ? "Com: " + ativos.map(nomeJ).map(esc).join(", ") : "Todos desistiram"}${desist.length ? " · desistiu: " + desist.map(nomeJ).map(esc).join(", ") : ""}${p.limite ? " · erros " + (p.erros ?? 0) + " de " + p.limite : p.erros ? " · erros " + p.erros : ""}${p.travado ? " · TRAVADO" : ""}
+          </div>
+        </div>`;
+      }).join("")}
+    </div>`;
+  caixa.querySelectorAll("[data-pz-destravar]").forEach(b => b.addEventListener("click", async () => {
+    await banco.atualizarPuzzle(estado.mesaId, b.dataset.pzDestravar, { travado: false, erros: 0 });
+    toast("Terminal destravado");
+  }));
+  caixa.querySelectorAll("[data-pz-excluir]").forEach(b => b.addEventListener("click", async () => {
+    if (!b.dataset.confirmado) { b.dataset.confirmado = "1"; b.textContent = "Confirmar?"; return; }
+    await banco.apagarPuzzle(estado.mesaId, b.dataset.pzExcluir);
+    toast("Puzzle excluído");
+  }));
+}
+
+// Jogador: puzzle pendente no topo de Arquivos
+function renderPuzzlesJogador() {
+  const caixa = $("#j-puzzles");
+  if (!caixa) return;
+  const l = estado.meusPuzzles ?? [];
+  caixa.innerHTML = l.length ? `
+    <div class="card" style="margin-bottom:12px; border-color:var(--destaque)">
+      <div class="titulo-card"><span>${ic("terminal")} Pendente</span></div>
+      ${l.map(p => `<div class="mini"><span>${ic(ICONE_PUZZLE[p.tipo])} ${esc(p.nome)}</span><button class="primario pequeno" data-abrir-pz="${esc(p.id)}">Abrir</button></div>`).join("")}
+    </div>` : "";
+  caixa.querySelectorAll("[data-abrir-pz]").forEach(b => b.addEventListener("click", () => {
+    const p = l.find(x => x.id === b.dataset.abrirPz);
+    if (p) abrirPuzzle(p);
+  }));
+}
+
+const itemExigido = pz => pz.exige
+  ? estado.inventario.find(e => e.qtd > 0 && (e.itemId === pz.exige.itemId || e.nome === pz.exige.nome)) : null;
+const htmlPrecisa = pz => `<div class="pz-trancado">${ic("cadeado")} Você precisa de: <b>${esc(pz.exige.nome)}</b></div>`;
+const botoesPuzzle = `<div class="acoes" style="grid-template-columns:1fr 1fr"><button id="pz-fechar">Fechar</button><button id="pz-desistir" class="perigo">Desistir</button></div>`;
+function ligarBotoesPuzzle(cx, pz) {
+  $("#pz-fechar", cx).addEventListener("click", fecharModal);
+  $("#pz-desistir", cx).addEventListener("click", async e => {
+    const b = e.currentTarget;
+    if (!b.dataset.confirmado) { b.dataset.confirmado = "1"; b.textContent = "Desistir mesmo?"; return; }
+    await banco.atualizarPuzzle(estado.mesaId, pz.id, { ["desistiu." + estado.jogadorId]: true });
+    fecharModal();
+    toast("Você desistiu do puzzle");
+  });
+}
+// Fim do puzzle: marca resolvido, gasta o item e entrega a recompensa
+async function resolverPuzzle(pz) {
+  const m = estado.mesaId, eu = estado.jogadorId;
+  const atual = (estado.meusPuzzles ?? []).find(x => x.id === pz.id) ?? pz;
+  await banco.atualizarPuzzle(m, pz.id, { status: "resolvido", resolvidoPor: estado.jogadorNome });
+  const usado = itemExigido(pz);
+  if (pz.gasta && usado) await banco.alterarQtd(m, eu, usado.itemId, -1, usado.qtd);
+  // "atual" = versão mais nova (alguém pode ter desistido depois que este puzzle foi aberto)
+  const alvos = Object.keys(atual.para ?? {}).filter(j => !atual.desistiu?.[j] && (j === eu || estado.jogadores.some(x => x.id === j)));
+  if (pz.tipo === "lapis")
+    for (const j of alvos) await banco.enviarDocumento(m, j, "pz_" + pz.id, { nome: pz.nome, foto: pz.fotoDepois, pasta: "Puzzles" });
+  const r = pz.recompensa;
+  if (r?.tipo === "doc") for (const j of alvos) await banco.enviarDocumento(m, j, r.docId, r.dados);
+  if (r?.tipo === "item") await banco.enviarItem(m, eu, r.item, r.qtd);
+}
+
+function abrirPuzzle(pz) {
+  if (pz.tipo === "lapis") return abrirLapis(pz);
+  if (pz.tipo === "terminal" && pz.codigoHash) return abrirTerminal(pz);
+  return abrirFechadura(pz);   // porta, ou terminal que abre só com o item
+}
+
+function abrirFechadura(pz) {
+  const tem = itemExigido(pz), ehTerminal = pz.tipo === "terminal";
+  abrirModal(`
+    <h3>${ic(ICONE_PUZZLE[pz.tipo])} ${esc(pz.nome)}</h3>
+    <div class="${ehTerminal ? "terminal" : "pz-porta"}" id="pf-tela">
+      <div id="pf-msg">${ehTerminal ? "INSIRA: " + esc(pz.exige.nome.toUpperCase()) : "TRANCADA"}</div>
+      <div style="margin-top:8px">${ic(ehTerminal ? "cadeado" : "porta", 56)}</div>
+    </div>
+    ${tem ? `<button id="pf-usar" class="primario" style="margin-top:12px">Usar ${esc(pz.exige.nome)}</button>` : htmlPrecisa(pz)}
+    ${botoesPuzzle}`, cx => {
+    ligarBotoesPuzzle(cx, pz);
+    $("#pf-usar", cx)?.addEventListener("click", async e => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try {
+        await resolverPuzzle(pz);
+        $("#pf-tela", cx).classList.add("ok");
+        $("#pf-msg", cx).textContent = ehTerminal ? "ACESSO LIBERADO" : "ABERTA";
+        setTimeout(() => { fecharModal(); toast("Puzzle resolvido: " + pz.nome); }, 1200);
+      } catch (erro) {
+        console.error(erro);
+        b.disabled = false;
+        toast("Não deu para concluir. Veja sua conexão.");
+      }
+    });
+  });
+}
+
+function abrirTerminal(pz) {
+  const tem = !pz.exige || itemExigido(pz);
+  let digitado = "", ocupado = false;
+  abrirModal(`
+    <h3>${ic("terminal")} ${esc(pz.nome)}</h3>
+    <div class="terminal ${pz.travado ? "erro" : ""}" id="pt-tela">
+      <div id="pt-msg">${pz.travado ? "SISTEMA BLOQUEADO" : !tem ? "ACESSO NEGADO" : "DIGITE O CÓDIGO"}</div>
+      <div class="digitos" id="pt-dig">${"_".repeat(pz.digitos)}</div>
+      ${tem && !pz.travado ? `<div class="aviso-term">ATENÇÃO: o sistema bloqueia após tentativas incorretas</div>` : ""}
+    </div>
+    ${!tem ? htmlPrecisa(pz) : pz.travado ? `<p class="vazio">O terminal travou. Só o mestre destrava.</p>` : `
+      <div class="teclado">
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-tecla="${n}">${n}</button>`).join("")}
+        <button data-tecla="apagar" aria-label="Apagar">${ic("voltar")}</button>
+        <button data-tecla="0">0</button>
+        <button data-tecla="ok" class="primario">OK</button>
+      </div>`}
+    ${botoesPuzzle}`, cx => {
+    ligarBotoesPuzzle(cx, pz);
+    const tela = $("#pt-tela", cx), msg = $("#pt-msg", cx), dig = $("#pt-dig", cx);
+    const mostrar = () => { dig.textContent = digitado.padEnd(pz.digitos, "_"); };
+    cx.querySelectorAll("[data-tecla]").forEach(b => b.addEventListener("click", async () => {
+      if (ocupado) return;
+      const t = b.dataset.tecla;
+      if (t !== "ok") {
+        if (t === "apagar") digitado = digitado.slice(0, -1);
+        else if (digitado.length < pz.digitos) digitado += t;
+        tela.classList.remove("erro");
+        msg.textContent = "DIGITE O CÓDIGO";
+        return mostrar();
+      }
+      if (digitado.length < pz.digitos) return;
+      ocupado = true;
+      if (await hashCodigo(digitado) === pz.codigoHash) {
+        try {
+          await resolverPuzzle(pz);
+          tela.classList.add("ok");
+          msg.textContent = "ACESSO LIBERADO";
+          setTimeout(() => { fecharModal(); toast("Puzzle resolvido: " + pz.nome); }, 1300);
+        } catch (erro) {
+          console.error(erro);
+          ocupado = false;
+          toast("Não deu para concluir. Veja sua conexão.");
+        }
+        return;
+      }
+      tela.classList.remove("erro");
+      void tela.offsetWidth;   // reinicia a animação de tremer
+      tela.classList.add("erro");
+      msg.textContent = "CÓDIGO INCORRETO";
+      digitado = "";
+      mostrar();
+      navigator.vibrate?.(150);
+      if (pz.limite) {
+        const atual = (estado.meusPuzzles ?? []).find(x => x.id === pz.id) ?? pz;
+        const erros = (atual.erros ?? 0) + 1, travou = erros >= pz.limite;
+        await banco.atualizarPuzzle(estado.mesaId, pz.id, { erros, travado: travou });
+        if (travou) {
+          msg.textContent = "SISTEMA BLOQUEADO";
+          cx.querySelector(".teclado")?.remove();
+          return;   // continua "ocupado": travado até o mestre liberar
+        }
+      }
+      ocupado = false;
+    }));
+  });
+}
+
+function abrirLapis(pz) {
+  const tem = itemExigido(pz);
+  abrirModal(`
+    <h3>${ic("nota")} ${esc(pz.nome)}</h3>
+    ${tem ? `<p class="vazio" style="margin-top:0; padding-bottom:0">Passe o dedo na folha para riscar com ${esc(pz.exige.nome)}.</p>` : htmlPrecisa(pz)}
+    <div class="pz-folha">${tem ? `<canvas id="pl-cv"></canvas>` : `<img src="${pz.fotoAntes}" alt="">`}</div>
+    ${tem ? `<div class="barra"><div id="pl-prog"></div></div>` : ""}
+    ${botoesPuzzle}`, async cx => {
+    ligarBotoesPuzzle(cx, pz);
+    if (!tem) return;
+    const carregar = src => new Promise((ok, falha) => { const i = new Image(); i.onload = () => ok(i); i.onerror = falha; i.src = src; });
+    const [antes, depois] = await Promise.all([carregar(pz.fotoAntes), carregar(pz.fotoDepois)]);
+    const cv = $("#pl-cv", cx);
+    if (!cv) return;
+    const W = antes.naturalWidth, H = antes.naturalHeight;
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext("2d");
+    // máscara = por onde o lápis já passou; a foto solucionada aparece só ali
+    const mascara = document.createElement("canvas"); mascara.width = W; mascara.height = H;
+    const mctx = mascara.getContext("2d");
+    const comp = document.createElement("canvas"); comp.width = W; comp.height = H;
+    const cctx = comp.getContext("2d");
+    const raio = Math.max(W, H) * 0.045, N = 20, marcadas = new Set(), META = 0.7;
+    let ultimo = null, terminou = false, pedido = false;
+    const desenhar = () => {
+      pedido = false;
+      ctx.drawImage(antes, 0, 0, W, H);
+      cctx.globalCompositeOperation = "source-over";
+      cctx.clearRect(0, 0, W, H);
+      cctx.drawImage(depois, 0, 0, W, H);
+      cctx.globalCompositeOperation = "destination-in";
+      cctx.drawImage(mascara, 0, 0);
+      ctx.drawImage(comp, 0, 0);
+    };
+    desenhar();
+    // Grade 20×20 para medir quanto da folha já foi riscado
+    const marcar = (x, y) => {
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        const px = (i + .5) * W / N, py = (j + .5) * H / N;
+        if ((px - x) ** 2 + (py - y) ** 2 <= raio * raio) marcadas.add(i * N + j);
+      }
+    };
+    const concluir = async () => {
+      terminou = true;
+      mctx.fillRect(0, 0, W, H);
+      desenhar();
+      try {
+        await resolverPuzzle(pz);
+        setTimeout(() => { fecharModal(); toast("Puzzle resolvido. A página foi para os Documentos."); }, 1500);
+      } catch (erro) {
+        console.error(erro);
+        terminou = false;
+        toast("Não deu para concluir. Veja sua conexão.");
+      }
+    };
+    const riscar = (x, y) => {
+      mctx.fillStyle = mctx.strokeStyle = "#000";
+      mctx.lineCap = "round";
+      mctx.lineWidth = raio * 2;
+      mctx.beginPath();
+      if (ultimo) {
+        mctx.moveTo(ultimo[0], ultimo[1]); mctx.lineTo(x, y); mctx.stroke();
+        const d = Math.hypot(x - ultimo[0], y - ultimo[1]), passos = Math.max(1, Math.ceil(d / (raio / 2)));
+        for (let k = 1; k <= passos; k++) marcar(ultimo[0] + (x - ultimo[0]) * k / passos, ultimo[1] + (y - ultimo[1]) * k / passos);
+      } else {
+        mctx.arc(x, y, raio, 0, Math.PI * 2); mctx.fill();
+        marcar(x, y);
+      }
+      ultimo = [x, y];
+      const frac = marcadas.size / (N * N);
+      $("#pl-prog", cx).style.width = Math.min(100, frac / META * 100) + "%";
+      if (!pedido) { pedido = true; requestAnimationFrame(desenhar); }
+      if (frac >= META && !terminou) concluir();
+    };
+    const ponto = e => {
+      const r = cv.getBoundingClientRect();
+      return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height];
+    };
+    cv.addEventListener("pointerdown", e => {
+      if (terminou) return;
+      cv.setPointerCapture(e.pointerId);
+      ultimo = null;
+      riscar(...ponto(e));
+    });
+    cv.addEventListener("pointermove", e => {
+      if (terminou || !cv.hasPointerCapture(e.pointerId)) return;
+      riscar(...ponto(e));
+    });
+    const soltar = () => { ultimo = null; };
+    cv.addEventListener("pointerup", soltar);
+    cv.addEventListener("pointercancel", soltar);
+  });
 }
 
 // Documentos do jogador: miniaturas; tocar abre a imagem grande
@@ -4029,7 +4575,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-15-drop";
+const VERSAO_APP = "2026-12-16-puzzles";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
