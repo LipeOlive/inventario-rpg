@@ -153,6 +153,11 @@
   .pz-trancado { margin-top: 12px; padding: 10px 12px; border: 1px dashed #7a2a22; border-radius: 4px; color: var(--perigo-texto); display: flex; align-items: center; gap: 8px; }
   .pz-folha { margin-top: 8px; }
   .pz-folha canvas, .pz-folha img { display: block; width: 100%; border-radius: 4px; touch-action: none; }
+  .slot.equip { border-color: var(--ok); }
+  .slot.equip::before { content: "E"; position: absolute; left: 4px; bottom: 3px; z-index: 1; font-family: var(--fonte-titulo); font-size: .95rem; line-height: 1;
+    color: #17150e; background: var(--ok); border-radius: 2px; padding: 2px 4px 0; }
+  .pz-foto { display: block; width: 100%; max-height: 42vh; object-fit: cover; border-radius: 4px; filter: var(--filtro-foto); }
+  .pz-porta.com-foto { padding: 10px; }
   .chip.com-foto { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 5px; }
   .titulo-linha { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .titulo-linha h2 { margin-bottom: 10px; }
@@ -809,6 +814,13 @@ function criarBancoLocal() {
       entrada.qtd += qtd;
       gravar(b);
     },
+    async definirEquipado(m, id, itemId, valor) {
+      const b = lerBanco(), e = mesa(b, m).jogadores[id]?.inventario?.[itemId];
+      if (e) { e.equipado = valor; gravar(b); }
+    },
+    async lerInventario(m, id) {
+      return Object.entries(mesa(lerBanco(), m).jogadores[id]?.inventario ?? {}).map(([itemId, d]) => ({ itemId, ...d }));
+    },
 
     // --- Carteira: saldo no jogador + extrato com as últimas movimentações ---
     ouvirExtrato: (m, id, cb) =>
@@ -1119,6 +1131,11 @@ async function criarBancoFirebase() {
       return fs.setDoc(ref(m, "jogadores", id, "inventario", itemId),
         { ...dados, qtd: fs.increment(qtd) }, { merge: true });
     },
+    definirEquipado: (m, id, itemId, valor) =>
+      fs.setDoc(ref(m, "jogadores", id, "inventario", itemId), { equipado: valor }, { merge: true }),
+    // Leitura única da mochila (o mestre usa para conferir ferramenta e coleta)
+    lerInventario: async (m, id) =>
+      (await fs.getDocs(col(m, "jogadores", id, "inventario"))).docs.map(d => ({ itemId: d.id, ...d.data() })),
 
     // --- Carteira: saldo em jogadores/{id}.creditos e extrato em jogadores/{id}/extrato ---
     ouvirExtrato: (m, id, cb) =>
@@ -2054,9 +2071,18 @@ function sortearDrop(pid, p) {
   toast(caiu.length ? p.nome + " deixou: " + caiu.map(d => textoQtd(d.nome, d.qtd)).join(", ") : p.nome + " não deixou nada");
 }
 
-function modalSaque() {
+async function modalSaque() {
   const lista = estado.combate?.saque ?? [];
   if (!lista.length) { fecharModal(); return; }
+  // Mochila de cada jogador, para as regras de ferramenta e coleta
+  const invs = Object.fromEntries(await Promise.all(estado.jogadores.map(async j =>
+    [j.id, await banco.lerInventario(estado.mesaId, j.id).catch(() => [])])));
+  const itemDe = s => (s.gaveta === "armas" ? estado.armas : estado.equipamentos).find(x => x.id === s.itemId);
+  const regra = (s, j) => { const it = itemDe(s); return it ? regraReceber(it, invs[j.id] ?? [], s.qtd) : { vaga: s.qtd, motivo: null }; };
+  const opcoesSaque = s => estado.jogadores.map(j => {
+    const r = regra(s, j);
+    return `<option value="${esc(j.id)}" ${r.vaga ? "" : "disabled"}>${esc(j.nome)}${r.motivo ? " (" + esc(r.motivo) + ")" : ""}</option>`;
+  }).join("");
   abrirModal(`
     <h3>${ic("caixa")} Saque</h3>
     <p class="vazio" style="margin-top:0">Escolha quem fica com cada item. O peso conta na mochila de quem recebe.</p>
@@ -2066,8 +2092,8 @@ function modalSaque() {
         <div style="font-weight:500">${esc(textoQtd(s.nome, s.qtd))}</div>
         <div class="rotulo-mut" style="text-transform:none; letter-spacing:.2px; font-size:.82rem">de ${esc(s.de)}</div>
         <div style="display:grid; grid-template-columns: minmax(0, 1fr) auto 44px; gap:6px; margin-top:8px">
-          <select data-sq-para="${esc(s.id)}" style="margin:0">${opcoesJogadores()}</select>
-          <button class="primario pequeno" data-sq-dar="${esc(s.id)}" ${estado.jogadores.length ? "" : "disabled"}>Entregar</button>
+          <select data-sq-para="${esc(s.id)}" style="margin:0">${opcoesSaque(s)}</select>
+          <button class="primario pequeno" data-sq-dar="${esc(s.id)}" ${estado.jogadores.some(j => regra(s, j).vaga) ? "" : "disabled"}>Entregar</button>
           <button data-sq-descartar="${esc(s.id)}" title="Descartar" aria-label="Descartar">${ic("x")}</button>
         </div>
       </div>`).join("")}</div>
@@ -2084,9 +2110,14 @@ function modalSaque() {
       if (!it) return toast("Esse item não está mais no acervo. Descarte e envie outro pelo Acervo.");
       b.disabled = true;
       try {
-        await banco.enviarItem(estado.mesaId, alvo, { id: it.id, ...copiaParaMochila(s.gaveta, it) }, s.qtd);
-        await tirar(s.id);
-        toast(textoQtd(s.nome, s.qtd) + " para " + (estado.jogadores.find(j => j.id === alvo)?.nome ?? "jogador"));
+        const vaga = Math.min(s.qtd, regraReceber(it, invs[alvo] ?? [], s.qtd).vaga);
+        if (!vaga) { b.disabled = false; return toast("Esse jogador não pode receber este item."); }
+        await banco.enviarItem(estado.mesaId, alvo, { id: it.id, ...copiaParaMochila(s.gaveta, it) }, vaga);
+        // Coletor quase cheio: entrega o que cabe e o resto continua no saque
+        if (vaga < s.qtd)
+          await banco.atualizarCombate(estado.mesaId, { saque: (estado.combate?.saque ?? []).map(x => x.id === s.id ? { ...x, qtd: x.qtd - vaga } : x) });
+        else await tirar(s.id);
+        toast(textoQtd(s.nome, vaga) + " para " + (estado.jogadores.find(j => j.id === alvo)?.nome ?? "jogador") + (vaga < s.qtd ? " (o resto continua no saque)" : ""));
         modalSaque();
       } catch (erro) {
         console.error(erro);
@@ -2426,7 +2457,8 @@ function resumoItem(gaveta, it) {
     const mun = it.tipo === "fogo" ? estado.equipamentos.find(e => e.id === it.municaoId)?.nome : null;
     return [TAMANHOS[it.tamanho], it.tipo === "fogo" ? "De fogo" : "Branca", textoDano(it.dano), kg(it.peso), mun && "usa " + mun, preco].filter(Boolean).join(" · ");
   }
-  if (gaveta === "equipamentos") return [kg(it.peso), it.craft && "material de craft", preco].filter(Boolean).join(" · ");
+  if (gaveta === "equipamentos") return [kg(it.peso), it.craft && "material de craft", it.ferramenta && "ferramenta",
+    it.coletaCom && "coletado com " + it.coletaCom.nome + " (máx. " + (it.coletaMax ?? 5) + ")", preco].filter(Boolean).join(" · ");
   if (gaveta === "receitas") return textoReceita(it);
   if (gaveta === "titulos") return textoTitulo(it);
   if (gaveta === "puzzles") return textoPuzzle(it);
@@ -2699,6 +2731,10 @@ function modalEquipamento(eq) {
         <label style="margin:0">Preço (créditos) <input id="eq-preco" type="text" inputmode="decimal" placeholder="opcional" value="${esc(eq?.preco ?? "")}"></label>
       </div>
       <label class="check"><input id="eq-craft" type="checkbox" ${eq?.craft ? "checked" : ""}> Material de craft</label>
+      <label class="check"><input id="eq-ferramenta" type="checkbox" ${eq?.ferramenta ? "checked" : ""}> É ferramenta (precisa equipar; até 3 equipadas; 1 por jogador)</label>
+      <label>Coletado com (opcional) <select id="eq-coleta"><option value="">Nada: item comum</option>${estado.equipamentos.filter(x => x.ferramenta && x.id !== eq?.id).map(x =>
+        `<option value="${esc(x.id)}" ${eq?.coletaCom?.itemId === x.id ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></label>
+      <label>Máximo na mochila (se for coletado) <input id="eq-coleta-max" type="text" inputmode="numeric" value="${esc(eq?.coletaMax ?? 5)}"></label>
       <label>Notas (opcional) <textarea id="eq-notas" maxlength="500">${esc(eq?.notas ?? "")}</textarea></label>`,
     lerCampos: caixa => {
       const nome = valorDe(caixa, "#eq-nome").trim();
@@ -2707,7 +2743,12 @@ function modalEquipamento(eq) {
       if (!(peso >= 0)) return "Peso inválido.";
       const preco = lerPreco(valorDe(caixa, "#eq-preco"));
       if (Number.isNaN(preco)) return "Preço inválido.";
-      return { nome, peso, preco, craft: $("#eq-craft", caixa).checked, notas: valorDe(caixa, "#eq-notas").trim() };
+      const ferr = estado.equipamentos.find(x => x.id === valorDe(caixa, "#eq-coleta"));
+      const max = parseInt(valorDe(caixa, "#eq-coleta-max"), 10);
+      if (ferr && !(max > 0)) return "Máximo na mochila inválido.";
+      return { nome, peso, preco, craft: $("#eq-craft", caixa).checked, ferramenta: $("#eq-ferramenta", caixa).checked,
+        coletaCom: ferr ? { itemId: ferr.id, nome: ferr.nome } : null, coletaMax: ferr ? max : null,
+        notas: valorDe(caixa, "#eq-notas").trim() };
     }
   });
 }
@@ -3059,11 +3100,30 @@ async function resolverPedido(p, status) {
 // O que vai para a mochila do jogador: uma CÓPIA do item, sem o preço
 function copiaParaMochila(gaveta, it) {
   const base = { nome: it.nome, peso: it.peso ?? 0, foto: it.foto ?? null, notas: it.notas ?? "", categoria: gaveta === "armas" ? "arma" : "equipamento" };
+  if (gaveta === "equipamentos" && it.ferramenta) base.ferramenta = true;
   if (gaveta === "armas") Object.assign(base, {
     tipo: it.tipo, tamanho: it.tamanho, dano: it.dano, municaoId: it.municaoId ?? null,
     municaoNome: estado.equipamentos.find(e => e.id === it.municaoId)?.nome
   });
   return limpar(base);
+}
+
+// Quanto deste item (do acervo) o jogador pode receber agora, e por quê não.
+// - Ferramenta: só 1 de cada por jogador.
+// - Coletável: precisa da ferramenta EQUIPADA e cabe até o máximo na mochila.
+function regraReceber(it, inv, qtd) {
+  if (it.ferramenta) {
+    if (inv.some(e => e.itemId === it.id && e.qtd > 0)) return { vaga: 0, motivo: "já tem " + it.nome };
+    if (qtd > 1) return { vaga: 1, motivo: "só 1 por pessoa" };
+  }
+  if (it.coletaCom?.itemId) {
+    const ferr = inv.find(e => e.itemId === it.coletaCom.itemId && e.qtd > 0);
+    if (!ferr) return { vaga: 0, motivo: "sem " + it.coletaCom.nome };
+    if (!ferr.equipado) return { vaga: 0, motivo: it.coletaCom.nome + " não equipado" };
+    const max = it.coletaMax ?? 5, tem = inv.find(e => e.itemId === it.id)?.qtd ?? 0, vaga = Math.max(0, max - tem);
+    if (vaga < qtd) return { vaga, motivo: vaga ? "só cabem " + vaga : it.coletaCom.nome + " cheio, " + tem + " de " + max };
+  }
+  return { vaga: qtd, motivo: null };
 }
 
 // Ver um item do acervo e mandar para um jogador (documento pode ir para todos).
@@ -3095,13 +3155,13 @@ function modalEnviarDoAcervo(gaveta, it) {
     const atualizar = () => {
       out.textContent = qtd;
       if (precoUnit && !cobrancaEditada) campoCobrar.value = precoUnit * qtd;
-      if (botaoEnviar) { delete botaoEnviar.dataset.confirmado; botaoEnviar.textContent = "Enviar"; }
+      if (botaoEnviar) { delete botaoEnviar.dataset.confirmado; delete botaoEnviar.dataset.regra; botaoEnviar.textContent = "Enviar"; }
     };
     $("#en-menos", caixa)?.addEventListener("click", () => { qtd = Math.max(1, qtd - 1); atualizar(); });
     $("#en-mais", caixa)?.addEventListener("click", () => { qtd += 1; atualizar(); });
     campoCobrar?.addEventListener("input", () => { cobrancaEditada = true; });
     $("#en-jogador", caixa)?.addEventListener("change", () => {
-      if (botaoEnviar) { delete botaoEnviar.dataset.confirmado; botaoEnviar.textContent = "Enviar"; }
+      if (botaoEnviar) { delete botaoEnviar.dataset.confirmado; delete botaoEnviar.dataset.regra; botaoEnviar.textContent = "Enviar"; }
     });
 
     botaoEnviar?.addEventListener("click", async () => {
@@ -3114,6 +3174,14 @@ function modalEnviarDoAcervo(gaveta, it) {
         if (cobrar > saldo && !botaoEnviar.dataset.confirmado) {
           botaoEnviar.dataset.confirmado = "1";
           botaoEnviar.textContent = jog.nome + " só tem " + saldo + ". Enviar e cobrar mesmo assim?";
+          return;
+        }
+      }
+      if (!ehDoc && (it.ferramenta || it.coletaCom) && botaoEnviar.dataset.regra !== alvo) {
+        const r = regraReceber(it, await banco.lerInventario(estado.mesaId, alvo), qtd);
+        if (r.motivo) {
+          botaoEnviar.dataset.regra = alvo;
+          botaoEnviar.textContent = (estado.jogadores.find(j => j.id === alvo)?.nome ?? "") + ": " + r.motivo + ". Enviar mesmo assim?";
           return;
         }
       }
@@ -3572,7 +3640,9 @@ document.querySelectorAll("#j-nav [data-ir]").forEach(b => b.addEventListener("c
 function renderMochila() {
   const caixa = $("#j-inventario");
   const inv = estado.inventario;
-  $("#j-qtd-itens").textContent = inv.length ? inv.length + (inv.length === 1 ? " item" : " itens") : "";
+  const nEquip = inv.filter(x => x.ferramenta && x.equipado).length;
+  $("#j-qtd-itens").textContent = inv.length
+    ? inv.length + (inv.length === 1 ? " item" : " itens") + (inv.some(x => x.ferramenta) ? " · " + nEquip + "/3 ferramentas" : "") : "";
   if (!inv.length) {
     estado.itemSel = null;
     caixa.innerHTML = `<p class="vazio">Sua mochila está vazia. O mestre vai te mandar itens durante o jogo.</p>`;
@@ -3591,7 +3661,7 @@ function renderMochila() {
   let casas = 0;
   const slots = inv.map(e => {
     casas += largo(e) ? 2 : 1;
-    return `<button class="slot ${largo(e) ? "largo" : ""} ${e.itemId === estado.itemSel ? "sel" : ""}" data-sel="${esc(e.itemId)}" aria-label="${esc(e.nome)}, ${e.qtd}">
+    return `<button class="slot ${largo(e) ? "largo" : ""} ${e.itemId === estado.itemSel ? "sel" : ""} ${e.ferramenta && e.equipado ? "equip" : ""}" data-sel="${esc(e.itemId)}" aria-label="${esc(e.nome)}, ${e.qtd}">
       ${e.foto ? `<span class="foto-slot" style="background-image:url('${e.foto}')"></span>` : `<span class="nm">${esc(e.nome)}</span>${ic(icone(e))}`}
       ${e.qtd > 1 ? `<span class="qt">${e.qtd}</span>` : ""}</button>`;
   }).join("");
@@ -3606,10 +3676,12 @@ function renderMochila() {
         <div class="nome">${esc(e.nome)}</div>
         ${linhaArma(e)}
         ${linhaMunicao(e)}
+        ${e.ferramenta ? `<div class="det">Ferramenta · ${e.equipado ? "equipada" : "não equipada"}</div>` : ""}
         <div class="det">${e.qtd}× · ${kg(e.peso)} cada · total ${kg(e.peso * e.qtd)}</div>
       </div>
       <div class="bts">
         ${ehFogo(e) ? `<button data-atirar="${esc(e.itemId)}" class="primario pequeno" title="Gasta 1 munição">${ic("alvo")} Atirar</button>` : ""}
+        ${e.ferramenta ? `<button data-equipar="${esc(e.itemId)}" class="${e.equipado ? "" : "primario pequeno"}">${e.equipado ? "Desequipar" : "Equipar"}</button>` : ""}
         <button data-largar="${esc(e.itemId)}" title="Largar 1">${ic("menos")} Largar</button>
       </div>
     </div>`;
@@ -3622,6 +3694,16 @@ function renderMochila() {
   caixa.querySelectorAll("[data-largar]").forEach(b => b.addEventListener("click", () => {
     const e = estado.inventario.find(x => x.itemId === b.dataset.largar);
     if (e) banco.alterarQtd(estado.mesaId, estado.jogadorId, e.itemId, -1, e.qtd);
+  }));
+
+  // Ferramentas: no máximo 3 equipadas ao mesmo tempo
+  caixa.querySelectorAll("[data-equipar]").forEach(b => b.addEventListener("click", () => {
+    const e = estado.inventario.find(x => x.itemId === b.dataset.equipar);
+    if (!e) return;
+    if (!e.equipado && estado.inventario.filter(x => x.ferramenta && x.equipado).length >= 3)
+      return toast("Você já tem 3 ferramentas equipadas. Desequipe uma antes.");
+    banco.definirEquipado(estado.mesaId, estado.jogadorId, e.itemId, !e.equipado);
+    toast((e.equipado ? "Desequipado: " : "Equipado: ") + e.nome);
   }));
   // Atirar: gasta sempre 1 da munição da arma; sem munição, não deixa
   caixa.querySelectorAll("[data-atirar]").forEach(b => b.addEventListener("click", () => {
@@ -3742,7 +3824,7 @@ function mostrarNpc(n, apresentacao) {
 // Resolvido por um, vale para todos; a recompensa sai sozinha.
 // Cada jogador tem no máximo um puzzle pendente por vez.
 // =====================================================================
-const TIPOS_PUZZLE = { terminal: "Terminal", lapis: "Página do lápis", porta: "Porta / maçaneta" };
+const TIPOS_PUZZLE = { terminal: "Terminal", lapis: "Página do lápis", porta: "Porta, baú ou fechadura" };
 const ICONE_PUZZLE = { terminal: "terminal", lapis: "nota", porta: "porta" };
 const hashCodigo = async c => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("rpg-puzzle:" + c)))]
   .map(b => b.toString(16).padStart(2, "0")).join("");
@@ -3753,7 +3835,7 @@ const textoPuzzle = p => [TIPOS_PUZZLE[p.tipo], p.tipo === "terminal" && p.codig
 const pendentePara = (pz, j) => pz.status === "pendente" && pz.para?.[j] && !pz.desistiu?.[j];
 
 function modalPuzzle(pz) {
-  let fotoAntes = pz?.fotoAntes ?? null, fotoDepois = pz?.fotoDepois ?? null;
+  let fotoAntes = pz?.fotoAntes ?? null, fotoDepois = pz?.fotoDepois ?? null, fotoPz = pz?.fotoPz ?? null, fotoAberto = pz?.fotoAberto ?? null;
   const itens = itensDoAcervo(), docs = estado.documentosAcervo ?? [];
   const sel = (v, atual) => v === atual ? "selected" : "";
   const atualExige = pz?.exige ? pz.exige.gaveta + ":" + pz.exige.itemId : "";
@@ -3777,6 +3859,13 @@ function modalPuzzle(pz) {
         <div id="pz-prev-depois">${fotoDepois ? htmlFoto(fotoDepois, "foto previa") : ""}</div>
         <p class="vazio">Use o mesmo enquadramento nas duas. Quando terminarem de riscar, a solucionada vai para os Documentos de todos.</p>
       </div>
+      <div data-so="terminal porta">
+        <label>Foto (opcional) <input id="pz-foto" type="file" accept="image/*"></label>
+        <div id="pz-prev-foto">${fotoPz ? htmlFoto(fotoPz, "foto previa") : ""}</div>
+        <label>Foto aberto (opcional) <input id="pz-aberto" type="file" accept="image/*"></label>
+        <div id="pz-prev-aberto">${fotoAberto ? htmlFoto(fotoAberto, "foto previa") : ""}</div>
+        <p class="vazio">Ex.: a porta, o baú, o painel do cofre. No terminal, a foto fica escurecida atrás da tela. A foto aberto aparece quando resolvem.</p>
+      </div>
       <label>Item exigido <select id="pz-exige"><option value="">Nenhum</option>${opcoesItens(atualExige)}</select></label>
       <label class="check"><input type="checkbox" id="pz-gasta" ${pz?.gasta === false ? "" : "checked"}> Gasta 1 do item ao concluir</label>
       <label>Recompensa ao resolver <select id="pz-rec"><option value="">Nenhuma (você narra)</option>
@@ -3788,7 +3877,7 @@ function modalPuzzle(pz) {
     aoAbrir: caixa => {
       const mostrar = () => {
         const t = $("#pz-tipo", caixa).value;
-        caixa.querySelectorAll("[data-so]").forEach(d => d.classList.toggle("oculto", d.dataset.so !== t));
+        caixa.querySelectorAll("[data-so]").forEach(d => d.classList.toggle("oculto", !d.dataset.so.split(" ").includes(t)));
       };
       $("#pz-tipo", caixa).addEventListener("change", mostrar);
       mostrar();
@@ -3805,6 +3894,8 @@ function modalPuzzle(pz) {
       });
       foto("#pz-antes", "#pz-prev-antes", f => fotoAntes = f);
       foto("#pz-depois", "#pz-prev-depois", f => fotoDepois = f);
+      foto("#pz-foto", "#pz-prev-foto", f => fotoPz = f);
+      foto("#pz-aberto", "#pz-prev-aberto", f => fotoAberto = f);
     },
     lerCampos: caixa => {
       const nome = valorDe(caixa, "#pz-nome").trim(), tipo = valorDe(caixa, "#pz-tipo");
@@ -3826,12 +3917,13 @@ function modalPuzzle(pz) {
         if (!fotoAntes || !fotoDepois) return "Escolha as duas fotos (sem solução e solucionada).";
         if (!exige) return "Escolha o item exigido (por exemplo, o Lápis).";
       }
-      if (tipo === "porta" && !exige) return "Escolha o item que abre a porta (chave, cartão...).";
+      if (tipo === "porta" && !exige) return "Escolha o item que abre (chave, cartão...).";
       const q = parseInt(valorDe(caixa, "#pz-rec-qtd"), 10);
       return {
         nome, tipo, codigo: tipo === "terminal" ? codigo : "", exige, gasta: $("#pz-gasta", caixa).checked,
         recompensa: rec ? { ...rec, qtd: q > 0 ? q : 1 } : null,
         fotoAntes: tipo === "lapis" ? fotoAntes : null, fotoDepois: tipo === "lapis" ? fotoDepois : null,
+        fotoPz: tipo !== "lapis" ? fotoPz : null, fotoAberto: tipo !== "lapis" ? fotoAberto : null,
         notas: valorDe(caixa, "#pz-notas").trim()
       };
     }
@@ -3852,6 +3944,7 @@ async function copiaPuzzleMesa(pz) {
     puzzleId: pz.id, nome: pz.nome, tipo: pz.tipo, digitos: pz.codigo?.length ?? 0,
     codigoHash: pz.codigo ? await hashCodigo(pz.codigo) : null,
     exige: pz.exige ?? null, gasta: pz.gasta !== false, fotoAntes: pz.fotoAntes ?? null, fotoDepois: pz.fotoDepois ?? null,
+    fotoPz: pz.fotoPz ?? null, fotoAberto: pz.fotoAberto ?? null,
     recompensa, erros: 0, travado: false, desistiu: {}, status: "pendente", liberadoEm: Date.now()
   };
 }
@@ -3950,9 +4043,19 @@ function renderPuzzlesJogador() {
   }));
 }
 
-const itemExigido = pz => pz.exige
-  ? estado.inventario.find(e => e.qtd > 0 && (e.itemId === pz.exige.itemId || e.nome === pz.exige.nome)) : null;
-const htmlPrecisa = pz => `<div class="pz-trancado">${ic("cadeado")} Você precisa de: <b>${esc(pz.exige.nome)}</b></div>`;
+// Item exigido na mochila; se for ferramenta, precisa estar equipada
+const naMochila = pz => estado.inventario.find(e => e.qtd > 0 && (e.itemId === pz.exige.itemId || e.nome === pz.exige.nome));
+const itemExigido = pz => {
+  if (!pz.exige) return null;
+  const e = naMochila(pz);
+  return e && (!e.ferramenta || e.equipado) ? e : null;
+};
+const htmlPrecisa = pz => naMochila(pz)?.ferramenta
+  ? `<div class="pz-trancado">${ic("cadeado")} Equipe: <b>${esc(pz.exige.nome)}</b> (está na sua mochila)</div>`
+  : `<div class="pz-trancado">${ic("cadeado")} Você precisa de: <b>${esc(pz.exige.nome)}</b></div>`;
+// Foto do puzzle atrás da telinha do terminal, bem escurecida
+const fundoTerminal = (f, escuro = .8) => f
+  ? ` style="background-image: linear-gradient(rgba(4,10,4,${escuro}), rgba(4,10,4,${escuro})), url('${f}'); background-size: cover; background-position: center"` : "";
 const botoesPuzzle = `<div class="acoes" style="grid-template-columns:1fr 1fr"><button id="pz-fechar">Fechar</button><button id="pz-desistir" class="perigo">Desistir</button></div>`;
 function ligarBotoesPuzzle(cx, pz) {
   $("#pz-fechar", cx).addEventListener("click", fecharModal);
@@ -3990,9 +4093,9 @@ function abrirFechadura(pz) {
   const tem = itemExigido(pz), ehTerminal = pz.tipo === "terminal";
   abrirModal(`
     <h3>${ic(ICONE_PUZZLE[pz.tipo])} ${esc(pz.nome)}</h3>
-    <div class="${ehTerminal ? "terminal" : "pz-porta"}" id="pf-tela">
-      <div id="pf-msg">${ehTerminal ? "INSIRA: " + esc(pz.exige.nome.toUpperCase()) : "TRANCADA"}</div>
-      <div style="margin-top:8px">${ic(ehTerminal ? "cadeado" : "porta", 56)}</div>
+    <div class="${ehTerminal ? "terminal" : "pz-porta"}${!ehTerminal && pz.fotoPz ? " com-foto" : ""}" id="pf-tela"${ehTerminal ? fundoTerminal(pz.fotoPz) : ""}>
+      <div id="pf-msg">${ehTerminal ? "INSIRA: " + esc(pz.exige.nome.toUpperCase()) : "TRANCADO"}</div>
+      ${!ehTerminal && pz.fotoPz ? `<img class="pz-foto" id="pf-foto" src="${pz.fotoPz}" alt="">` : `<div style="margin-top:8px" id="pf-icone">${ic(ehTerminal ? "cadeado" : "porta", 56)}</div>`}
     </div>
     ${tem ? `<button id="pf-usar" class="primario" style="margin-top:12px">Usar ${esc(pz.exige.nome)}</button>` : htmlPrecisa(pz)}
     ${botoesPuzzle}`, cx => {
@@ -4003,8 +4106,13 @@ function abrirFechadura(pz) {
       try {
         await resolverPuzzle(pz);
         $("#pf-tela", cx).classList.add("ok");
-        $("#pf-msg", cx).textContent = ehTerminal ? "ACESSO LIBERADO" : "ABERTA";
-        setTimeout(() => { fecharModal(); toast("Puzzle resolvido: " + pz.nome); }, 1200);
+        $("#pf-msg", cx).textContent = ehTerminal ? "ACESSO LIBERADO" : "LIBERADO";
+        if (pz.fotoAberto) {
+          if (ehTerminal) $("#pf-tela", cx).style.backgroundImage = `linear-gradient(rgba(4,10,4,.5), rgba(4,10,4,.5)), url('${pz.fotoAberto}')`;
+          else if ($("#pf-foto", cx)) $("#pf-foto", cx).src = pz.fotoAberto;
+          else $("#pf-icone", cx).outerHTML = `<img class="pz-foto" src="${pz.fotoAberto}" alt="">`;
+        }
+        setTimeout(() => { fecharModal(); toast("Puzzle resolvido: " + pz.nome); }, pz.fotoAberto ? 2600 : 1200);
       } catch (erro) {
         console.error(erro);
         b.disabled = false;
@@ -4019,7 +4127,7 @@ function abrirTerminal(pz) {
   let digitado = "", ocupado = false;
   abrirModal(`
     <h3>${ic("terminal")} ${esc(pz.nome)}</h3>
-    <div class="terminal ${pz.travado ? "erro" : ""}" id="pt-tela">
+    <div class="terminal ${pz.travado ? "erro" : ""}" id="pt-tela"${fundoTerminal(pz.fotoPz)}>
       <div id="pt-msg">${pz.travado ? "SISTEMA BLOQUEADO" : !tem ? "ACESSO NEGADO" : "DIGITE O CÓDIGO"}</div>
       <div class="digitos" id="pt-dig">${"_".repeat(pz.digitos)}</div>
       ${tem && !pz.travado ? `<div class="aviso-term">ATENÇÃO: o sistema bloqueia após tentativas incorretas</div>` : ""}
@@ -4052,7 +4160,8 @@ function abrirTerminal(pz) {
           await resolverPuzzle(pz);
           tela.classList.add("ok");
           msg.textContent = "ACESSO LIBERADO";
-          setTimeout(() => { fecharModal(); toast("Puzzle resolvido: " + pz.nome); }, 1300);
+          if (pz.fotoAberto) tela.style.backgroundImage = `linear-gradient(rgba(4,10,4,.5), rgba(4,10,4,.5)), url('${pz.fotoAberto}')`;
+          setTimeout(() => { fecharModal(); toast("Puzzle resolvido: " + pz.nome); }, pz.fotoAberto ? 2600 : 1300);
         } catch (erro) {
           console.error(erro);
           ocupado = false;
@@ -4575,7 +4684,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-16-puzzles";
+const VERSAO_APP = "2026-12-23-ferramentas";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
