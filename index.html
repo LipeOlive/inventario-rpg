@@ -24,7 +24,7 @@
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600&family=Teko:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600&family=Teko:wght@400;500;600&family=Caveat+Brush&display=swap" rel="stylesheet">
 <style>
   /* =================================================================
      TEMA "SOBREVIVENTE" (ferrugem e osso)
@@ -153,6 +153,30 @@
   .pz-trancado { margin-top: 12px; padding: 10px 12px; border: 1px dashed #7a2a22; border-radius: 4px; color: var(--perigo-texto); display: flex; align-items: center; gap: 8px; }
   .pz-folha { margin-top: 8px; }
   .pz-folha canvas, .pz-folha img { display: block; width: 100%; border-radius: 4px; touch-action: none; }
+  .teclado.letras { grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .teclado.letras button { height: 42px; font-size: 1.25rem; }
+  .teclado.letras .largo { grid-column: span 2; }
+  .terminal .digitos.letras { font-size: 1.6rem; letter-spacing: .18em; overflow-wrap: anywhere; }
+  .cf-abas { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 8px; }
+  .cf-svg { display: block; width: 100%; max-width: 520px; margin: 8px auto 0; touch-action: none; user-select: none; -webkit-user-select: none; border-radius: 6px; }
+  .cf-leitura { text-align: center; font-family: var(--fonte-titulo); font-size: 1.3rem; margin-top: 6px; }
+  .cf-resp { font-size: 1.35rem; letter-spacing: .12em; margin-top: 8px; overflow-wrap: anywhere; line-height: 1.5; }
+  .cf-cifrado { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; overflow-wrap: anywhere; }
+  .acamp { border-color: #8a6a2a; background: linear-gradient(#2a2414, var(--card)); }
+  .acamp .titulo-card span:first-child { color: #e8c178; }
+  .cond { display: inline-block; font-size: .75rem; line-height: 1.3; padding: 1px 6px; margin: 4px 4px 0 0; border: 1px solid #7a2a22; border-radius: 3px; color: var(--perigo-texto); background: rgba(138,42,34,.15); }
+  button.cond-add { padding: 1px 8px; font-size: .75rem; margin-top: 4px; min-height: 0; }
+  .estado-pj { margin-top: 8px; padding-top: 8px; border-top: 1px solid #3a3726; }
+  .estado-pj .topo-est { display: flex; justify-content: space-between; align-items: baseline; font-family: var(--fonte-titulo); font-size: 1.15rem; letter-spacing: 1px; text-transform: uppercase; color: #e6a08f; }
+  .estado-pj .barra { height: 6px; margin: 4px 0; }
+  .estado-pj .barra > div { background: #8a2a22; }
+  .estado-pj .det { color: var(--mutado); font-size: .85rem; }
+  .etapa { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; color: var(--texto); }
+  .etapa.feita { color: var(--mutado); text-decoration: line-through; }
+  .etapa .marca { width: 18px; height: 18px; flex-shrink: 0; border: 2px solid var(--borda); border-radius: 3px; margin-top: 2px; display: flex; align-items: center; justify-content: center; }
+  .etapa.feita .marca { border-color: var(--ok); color: var(--ok); }
+  .st-quest { font-family: var(--fonte-titulo); letter-spacing: 1px; text-transform: uppercase; font-size: .95rem; }
+  .st-quest.concluida { color: var(--ok); } .st-quest.falhou { color: var(--perigo-texto); }
   .slot.equip { border-color: var(--ok); }
   .slot.equip::before { content: "E"; position: absolute; left: 4px; bottom: 3px; z-index: 1; font-family: var(--fonte-titulo); font-size: .95rem; line-height: 1;
     color: #17150e; background: var(--ok); border-radius: 2px; padding: 2px 4px 0; }
@@ -429,6 +453,8 @@
 
     <div id="m-pedidos"></div>
     <div id="m-puzzles"></div>
+    <div id="m-quests"></div>
+    <div id="m-acampamento"></div>
     <div id="m-combate"></div>
 
     <h2>Jogadores</h2>
@@ -448,6 +474,7 @@
       <div style="display:flex; gap:8px"><button class="bt-calc bt-ic" title="Calculadora" aria-label="Calculadora"><span data-ic="calc"></span></button><button id="j-sair" class="bt-ic" title="Sair" aria-label="Sair"><span data-ic="sair"></span></button></div>
     </header>
     <div id="j-combate"></div>
+    <div id="j-acampamento"></div>
 
     <!-- Painel MOCHILA: vida, carga, créditos e a grade de itens -->
     <div data-painel="mochila">
@@ -468,6 +495,11 @@
           </div>
           <label class="cap">Máx <input id="j-pvmax" type="text" inputmode="numeric" placeholder="—"></label>
         </div>
+        <div class="carga-linha">
+          <span class="rotulo-mut" style="text-transform:none; letter-spacing:.2px">Dados de vida <b id="j-dv" style="color:var(--texto)">—</b></span>
+          <label class="cap">Total <input id="j-dvmax" type="text" inputmode="numeric" placeholder="nível"></label>
+        </div>
+        <div id="j-estados"></div>
       </div>
 
       <div class="dupla">
@@ -500,6 +532,7 @@
     <div data-painel="arquivos" class="oculto">
       <h2>Arquivos</h2>
       <div id="j-puzzles"></div>
+      <div id="j-quests"></div>
       <div id="j-documentos"></div>
     </div>
     <div data-painel="pessoas" class="oculto">
@@ -679,7 +712,11 @@ const ICONES = {
   seta: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   coroa: '<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/><path d="M5 16h14"/>',
   terminal: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M7 9l3 2-3 2M12 14h4M9 21h6M12 17v4"/>',
-  porta: '<path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3 21h18"/><circle cx="14.5" cy="12.5" r="1" fill="currentColor"/>'
+  porta: '<path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3 21h18"/><circle cx="14.5" cy="12.5" r="1" fill="currentColor"/>',
+  olho: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  fogueira: '<path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8z"/><path d="M4 21l16-3M20 21 4 18"/>',
+  quest: '<path d="M6 3h11l-2 4 2 4H6M6 3v18"/>',
+  bau: '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M3 12h18M10 12v3h4v-3M5 8V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2"/>'
 };
 const ic = (nome, tam) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${tam ? ` style="width:${tam}px;height:${tam}px"` : ""}>${ICONES[nome] ?? ICONES.caixa}</svg>`;
 // Troca os <span data-ic="..."> do HTML pelos desenhos
@@ -769,7 +806,7 @@ function criarBancoLocal() {
 
     ouvirJogadores: (m, cb) =>
       ouvir(b => Object.entries(mesa(b, m).jogadores)
-        .map(([id, d]) => ({ id, nome: d.nome, capacidade: d.capacidade, pv: d.pv, pvMax: d.pvMax, creditos: d.creditos, foto: d.foto, titulo: d.titulo })), cb),
+        .map(([id, d]) => { const { inventario, extrato, documentos, bau, ...resto } = d; return { id, ...resto }; }), cb),
 
     async registrarJogador(m, id, nome) {
       const b = lerBanco(), js = mesa(b, m).jogadores;
@@ -798,6 +835,18 @@ function criarBancoLocal() {
     async definirTitulo(m, id, titulo) {
       const b = lerBanco(), j = mesa(b, m).jogadores[id];
       if (j) { j.titulo = titulo; gravar(b); }
+    },
+    // Muda campos soltos do jogador ("estados.x" = campo x dentro do mapa estados)
+    async atualizarJogador(m, id, campos) {
+      const b = lerBanco(), j = mesa(b, m).jogadores[id];
+      if (!j) return;
+      for (const [k, v] of Object.entries(campos)) {
+        const partes = k.split(".");
+        let alvo = j;
+        partes.slice(0, -1).forEach(x => alvo = (alvo[x] ??= {}));
+        alvo[partes.at(-1)] = v;
+      }
+      gravar(b);
     },
 
     ouvirInventario: (m, id, cb) =>
@@ -1052,6 +1101,58 @@ function criarBancoLocal() {
       if (j) { j.pvMax = pvMax; if (pvInicial !== undefined) j.pv = pvInicial; gravar(b); }
     },
 
+    // --- Quests da mesa ---
+    ouvirQuests: (m, cb) => ouvir(b => Object.entries(mesa(b, m).quests ?? {}).map(([id, d]) => ({ id, ...d })), cb),
+    async liberarQuest(m, dados) { const b = lerBanco(), ms = mesa(b, m); (ms.quests ??= {})[novoId()] = dados; gravar(b); },
+    async atualizarQuest(m, id, campos) {
+      const b = lerBanco(), q = mesa(b, m).quests?.[id];
+      if (!q) return;
+      for (const [k, v] of Object.entries(campos)) {
+        const partes = k.split(".");
+        let alvo = q;
+        partes.slice(0, -1).forEach(x => alvo = (alvo[x] ??= {}));
+        alvo[partes.at(-1)] = v;
+      }
+      gravar(b);
+    },
+    async apagarQuest(m, id) { const b = lerBanco(); delete mesa(b, m).quests?.[id]; gravar(b); },
+    // --- Acampamento (um por mesa) e baú de cada jogador ---
+    ouvirAcampamento: (m, cb) => ouvir(b => mesa(b, m).acampamento ?? null, cb),
+    async abrirAcampamento(m, dados) { const b = lerBanco(); mesa(b, m).acampamento = dados; gravar(b); },
+    async atualizarAcampamento(m, campos) {
+      const b = lerBanco(), a = mesa(b, m).acampamento;
+      if (!a) return;
+      for (const [k, v] of Object.entries(campos)) {
+        const partes = k.split(".");
+        let alvo = a;
+        partes.slice(0, -1).forEach(x => alvo = (alvo[x] ??= {}));
+        alvo[partes.at(-1)] = v;
+      }
+      gravar(b);
+    },
+    async encerrarAcampamento(m) { const b = lerBanco(); delete mesa(b, m).acampamento; gravar(b); },
+    ouvirBau: (m, id, cb) =>
+      ouvir(b => Object.entries(mesa(b, m).jogadores[id]?.bau ?? {}).map(([itemId, d]) => ({ itemId, ...d })), cb),
+    // Move qtd de um lugar para outro: de/para = [jogadorId, "inventario" ou "bau"]
+    async transferirItem(m, de, para, itemId, dados, qtd) {
+      const b = lerBanco(), js = mesa(b, m).jogadores, o = js[de[0]]?.[de[1]], d = js[para[0]];
+      if (!o?.[itemId] || !d) return;
+      const destino = (d[para[1]] ??= {});
+      const e = (destino[itemId] ??= { qtd: 0 });
+      Object.assign(e, dados, { equipado: false });
+      e.qtd += qtd;
+      o[itemId].qtd -= qtd;
+      if (o[itemId].qtd <= 0) delete o[itemId];
+      gravar(b);
+    },
+    async alterarQtdBau(m, id, itemId, delta) {
+      const b = lerBanco(), bau = mesa(b, m).jogadores[id]?.bau;
+      if (!bau?.[itemId]) return;
+      bau[itemId].qtd += delta;
+      if (bau[itemId].qtd <= 0) delete bau[itemId];
+      gravar(b);
+    },
+
     async alterarQtd(m, id, itemId, delta) {
       const b = lerBanco(), inv = mesa(b, m).jogadores[id]?.inventario;
       if (!inv?.[itemId]) return;
@@ -1097,7 +1198,7 @@ async function criarBancoFirebase() {
     // O Firestore não apaga subcoleções sozinho, então cada documento é apagado (em lotes de até 400).
     async removerJogador(m, id) {
       const refs = [];
-      for (const sub of ["inventario", "documentos", "extrato"])
+      for (const sub of ["inventario", "documentos", "extrato", "bau"])
         (await fs.getDocs(col(m, "jogadores", id, sub))).forEach(d => refs.push(d.ref));
       (await fs.getDocs(fs.query(col(m, "pedidos"), fs.where("jogadorId", "==", id)))).forEach(d => refs.push(d.ref));
       refs.push(ref(m, "jogadores", id));   // por último: se algo falhar antes, o jogador continua lá
@@ -1117,6 +1218,8 @@ async function criarBancoFirebase() {
     // updateDoc troca o título inteiro (setDoc com merge misturaria o antigo com o novo)
     definirTitulo: (m, id, titulo) =>
       fs.updateDoc(ref(m, "jogadores", id), { titulo }),
+    // Campos soltos do jogador; "estados.x" muda só o campo x do mapa
+    atualizarJogador: (m, id, campos) => fs.updateDoc(ref(m, "jogadores", id), campos),
 
     ouvirInventario: (m, id, cb) =>
       fs.onSnapshot(col(m, "jogadores", id, "inventario"),
@@ -1273,6 +1376,32 @@ async function criarBancoFirebase() {
     definirPvMax: (m, id, pvMax, pvInicial) =>
       fs.setDoc(ref(m, "jogadores", id), pvInicial === undefined ? { pvMax } : { pvMax, pv: pvInicial }, { merge: true }),
 
+    // --- Quests: mesas/{mesa}/quests/{id} ---
+    ouvirQuests: (m, cb) =>
+      fs.onSnapshot(col(m, "quests"), snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))), erro),
+    liberarQuest: (m, dados) => fs.addDoc(col(m, "quests"), dados),
+    atualizarQuest: (m, id, campos) => fs.updateDoc(ref(m, "quests", id), campos),
+    apagarQuest: (m, id) => fs.deleteDoc(ref(m, "quests", id)),
+    // --- Acampamento: mesas/{mesa}/acampamento/atual; baú: jogadores/{id}/bau/{itemId} ---
+    ouvirAcampamento: (m, cb) =>
+      fs.onSnapshot(ref(m, "acampamento", "atual"), s => cb(s.exists() ? s.data() : null), erro),
+    abrirAcampamento: (m, dados) => fs.setDoc(ref(m, "acampamento", "atual"), dados),
+    atualizarAcampamento: (m, campos) => fs.updateDoc(ref(m, "acampamento", "atual"), campos),
+    encerrarAcampamento: m => fs.deleteDoc(ref(m, "acampamento", "atual")),
+    ouvirBau: (m, id, cb) =>
+      fs.onSnapshot(col(m, "jogadores", id, "bau"), snap => cb(snap.docs.map(d => ({ itemId: d.id, ...d.data() }))), erro),
+    // Lote: tira de um lugar e põe no outro de uma vez só (nada some no meio)
+    transferirItem(m, de, para, itemId, dados, qtd, qtdOrigem) {
+      const lote = fs.writeBatch(db), o = ref(m, "jogadores", de[0], de[1], itemId);
+      if (qtdOrigem - qtd <= 0) lote.delete(o); else lote.update(o, { qtd: fs.increment(-qtd) });
+      lote.set(ref(m, "jogadores", para[0], para[1], itemId), { ...dados, equipado: false, qtd: fs.increment(qtd) }, { merge: true });
+      return lote.commit();
+    },
+    alterarQtdBau(m, id, itemId, delta, qtdAtual) {
+      const r = ref(m, "jogadores", id, "bau", itemId);
+      return (qtdAtual + delta <= 0) ? fs.deleteDoc(r) : fs.updateDoc(r, { qtd: fs.increment(delta) });
+    },
+
     alterarQtd(m, id, itemId, delta, qtdAtual) {
       const r = ref(m, "jogadores", id, "inventario", itemId);
       return (qtdAtual + delta <= 0) ? fs.deleteDoc(r) : fs.updateDoc(r, { qtd: fs.increment(delta) });
@@ -1327,12 +1456,14 @@ let banco, modoDemo = false;
 // PARTE 5 — JANELA MODAL (a caixa que sobe por cima da tela)
 // =====================================================================
 function abrirModal(html, aoAbrir) {
+  estado.acampAberto = false;   // outra janela por cima: o acampamento não se redesenha sozinho
   const caixa = $("#modal-caixa");
   caixa.innerHTML = html;
   $("#modal").classList.remove("oculto");
   aoAbrir?.(caixa);
 }
 function fecharModal() {
+  estado.acampAberto = false;
   $("#modal").classList.add("oculto");
   $("#modal-caixa").innerHTML = "";
 }
@@ -1469,18 +1600,33 @@ function iniciarMestre() {
   mostrarAba("mesa");
   usarAcervo(estado.acervo);   // acervo: bestiário, arsenal, equipamentos, arquivos
 
+  let usosVistos = null;
   estado.pararDeOuvir.push(banco.ouvirJogadores(estado.mesaId, jogadores => {
+    if (usosVistos)
+      for (const j of jogadores) {
+        const u = j.ultimoUso;
+        if (u?.em && usosVistos.get(j.id) !== u.em) toast(j.nome + " usou: " + u.nome + (u.cura ? " (+" + u.cura + " PV)" : ""));
+      }
+    usosVistos = new Map(jogadores.map(j => [j.id, j.ultimoUso?.em]));
     estado.jogadores = jogadores.sort((a, b) => (a.nome || "").localeCompare(b.nome || "", "pt-BR"));
     // Seleciona o primeiro jogador automaticamente, se nenhum estiver escolhido
     if (!estado.selecionado && jogadores.length) selecionarJogador(estado.jogadores[0].id);
     else { renderJogadoresMestre(); renderResumo(); }
     renderCombateMestre();   // a vida dos jogadores aparece no combate
+    renderAcampamentoMestre();
   }));
 
   // Combate: o documento do combate atual (ou null, se não houver)
   estado.pararDeOuvir.push(banco.ouvirCombate(estado.mesaId, c => {
     estado.combate = c;
+    // Começou um combate (emboscada): o acampamento acaba
+    if (c && estado.acampamento) { estado.acampamento = null; banco.encerrarAcampamento(estado.mesaId); toast("Acampamento encerrado: combate"); }
     renderCombateMestre();
+    renderAcampamentoMestre();
+  }));
+  estado.pararDeOuvir.push(banco.ouvirAcampamento(estado.mesaId, a => {
+    estado.acampamento = a;
+    renderAcampamentoMestre();
   }));
 
   // Crafting: cópia das receitas nesta mesa e pedidos dos jogadores
@@ -1506,6 +1652,13 @@ function iniciarMestre() {
     renderAcervo();
     renderResumo();
     atualizarNpcAberto();
+  }));
+
+  // Quests liberadas nesta mesa
+  estado.questsMesa = [];
+  estado.pararDeOuvir.push(banco.ouvirQuests(estado.mesaId, l => {
+    estado.questsMesa = l;
+    renderQuestsMestre();
   }));
 
   // Puzzles liberados: card de pendentes, aviso quando resolvem ou quando o terminal trava
@@ -1544,6 +1697,9 @@ function selecionarJogador(id) {
   });
   estado.pararExtratoSelecionado?.();
   estado.pararExtratoSelecionado = banco.ouvirExtrato(estado.mesaId, id, ex => { estado.extratoSelecionado = ex; });
+  estado.pararBauSelecionado?.();
+  estado.bauSelecionado = [];
+  estado.pararBauSelecionado = banco.ouvirBau(estado.mesaId, id, l => { estado.bauSelecionado = l; renderResumo(); });
   renderJogadoresMestre();
 }
 
@@ -1607,6 +1763,7 @@ function renderResumo() {
   const inv = estado.inventarioSelecionado;
   const peso = pesoTotal(inv);
   const cap = jogador.capacidade;
+  const usando = inv.filter(e => (e.ferramenta || ehCorpo(e)) && e.equipado);
   caixa.innerHTML = `
     <div class="carga-linha"><strong style="font-size:1.05rem; display:flex; align-items:center; gap:8px">${jogador.foto ? `<span data-ver-foto style="cursor:pointer">${htmlAvatar(jogador.foto, 40)}</span>` : ""}Mochila de ${esc(jogador.nome)}</strong>
       <span>${kg(peso)}${cap ? " / " + kg(cap) : ""}</span></div>
@@ -1619,11 +1776,25 @@ function renderResumo() {
       <button data-titulo>${jogador.titulo ? "Trocar" : "Dar título"}</button>
     </div>
     ${htmlConexoes(jogador.id)}
+    <div class="mini" style="flex-wrap:wrap">
+      <span>${ic("pessoa")} Usando: ${usando.length ? usando.map(e => esc(e.nome) + ` <span style="color:var(--mutado)">(${e.ferramenta ? "ferramenta" : NOMES_VAGA[e.encaixe].toLowerCase()})</span>`).join(", ") : `<span style="color:var(--mutado)">nada</span>`}</span>
+    </div>
+    <div class="mini">
+      <span>Vagas de acessório: <b>${jogador.vagasAcessorio ?? 3}</b></span>
+      <span style="display:flex; gap:6px"><button data-vagas="-1" aria-label="Menos uma vaga">−</button><button data-vagas="1" aria-label="Mais uma vaga">+</button></span>
+    </div>
     ${inv.length ? inv.map(e => `
       <div class="mini">
-        <span>${e.qtd}× ${esc(e.nome)} <span style="color:var(--mutado)">(${kg(e.peso * e.qtd)})</span></span>
+        <span>${e.qtd}× ${esc(e.nome)} <span style="color:var(--mutado)">(${kg(e.peso * e.qtd)})${e.equipado ? " · equipado" : ""}</span></span>
         <button data-tirar="${esc(e.itemId)}" title="Tirar 1">−</button>
       </div>`).join("") : `<p class="vazio">Mochila vazia.</p>`}
+    <div class="mini"><span>Dados de vida: <b>${jogador.dvMax ? (jogador.dv ?? jogador.dvMax) + " / " + jogador.dvMax : "—"}</b></span></div>
+    ${htmlEstadosMestre(jogador)}
+    ${(estado.bauSelecionado ?? []).length ? `<div class="mini"><span>${ic("bau")} <b>Baú</b> <span style="color:var(--mutado)">(não pesa)</span></span></div>` + estado.bauSelecionado.map(e => `
+      <div class="mini">
+        <span style="padding-left:12px">${e.qtd}× ${esc(e.nome)}</span>
+        <button data-tirar-bau="${esc(e.itemId)}" title="Tirar 1 do baú">−</button>
+      </div>`).join("") : ""}
     ${estado.docsSelecionado.map(d => `
       <div class="mini">
         <span>${ic("doc")} ${esc(d.nome)}</span>
@@ -1634,9 +1805,16 @@ function renderResumo() {
     const e = inv.find(x => x.itemId === b.dataset.tirar);
     if (e) banco.alterarQtd(estado.mesaId, jogador.id, e.itemId, -1, e.qtd);
   }));
+  caixa.querySelectorAll("[data-est]").forEach(b => b.addEventListener("click", () => mudarEstado(jogador, b.dataset.est, b.dataset.delta)));
+  caixa.querySelectorAll("[data-tirar-bau]").forEach(b => b.addEventListener("click", () => {
+    const e = estado.bauSelecionado.find(x => x.itemId === b.dataset.tirarBau);
+    if (e) banco.alterarQtdBau(estado.mesaId, jogador.id, e.itemId, -1, e.qtd);
+  }));
   caixa.querySelectorAll("[data-tirar-doc]").forEach(b => b.addEventListener("click", () =>
     banco.removerDocumento(estado.mesaId, jogador.id, b.dataset.tirarDoc)));
   caixa.querySelector("[data-titulo]")?.addEventListener("click", () => modalDarTitulo(jogador));
+  caixa.querySelectorAll("[data-vagas]").forEach(b => b.addEventListener("click", () =>
+    banco.atualizarJogador(estado.mesaId, jogador.id, { vagasAcessorio: limitar((jogador.vagasAcessorio ?? 3) + Number(b.dataset.vagas), 0, 10) })));
   caixa.querySelector("[data-ver-foto]")?.addEventListener("click", () => abrirModal(`
     <h3>${ic("pessoa")} ${esc(jogador.nome)}</h3>
     <img class="foto-grande" src="${jogador.foto}" alt="">
@@ -1791,6 +1969,31 @@ function quemVemDepois(c) {
   return prox.turno !== c.turno ? c.participantes[prox.turno] : null;
 }
 
+// Condições do D&D 5e: etiqueta na fila; o mestre põe e tira, todos veem
+const CONDICOES = ["Agarrado", "Amedrontado", "Atordoado", "Caído", "Cego", "Contido", "Enfeitiçado", "Envenenado",
+  "Incapacitado", "Inconsciente", "Invisível", "Paralisado", "Petrificado", "Surdo"];
+const htmlCondicoes = p => (p.condicoes ?? []).map(c => `<span class="cond">${esc(c)}</span>`).join("");
+function modalCondicoes(pid) {
+  const p = estado.combate?.participantes[pid];
+  if (!p) return;
+  const tem = new Set(p.condicoes ?? []);
+  abrirModal(`
+    <h3>Condições de ${esc(vidaDe(p).nome)}</h3>
+    <p class="vazio" style="padding-top:0">Todos na mesa veem as etiquetas.</p>
+    <div class="grade-2">${CONDICOES.map(c => `<label class="check" style="margin:2px 0"><input type="checkbox" data-cond="${esc(c)}" ${tem.has(c) ? "checked" : ""}> ${c}</label>`).join("")}</div>
+    <div class="acoes" style="grid-template-columns:1fr 1fr"><button id="co-fechar">Cancelar</button><button id="co-ok" class="primario">Salvar</button></div>`, cx => {
+    $("#co-fechar", cx).addEventListener("click", fecharModal);
+    $("#co-ok", cx).addEventListener("click", async () => {
+      const lista = CONDICOES.filter(c => $(`[data-cond="${c}"]`, cx).checked);
+      await banco.atualizarCombate(estado.mesaId, { ["participantes." + pid + ".condicoes"]: lista });
+      fecharModal();
+    });
+  });
+}
+const textoAtaque = p => [p.ca ? "CA " + p.ca : "", p.ataque != null && p.ataque !== "" ? "ataque " + sinal(p.ataque) : ""].filter(Boolean).join(" · ");
+const lerBonusAtaque = t => { t = String(t ?? "").trim().replace("−", "-"); if (!t) return null; return /^[+-]?\d{1,2}$/.test(t) ? parseInt(t, 10) : NaN; };
+const lerCA = t => { t = String(t ?? "").trim(); if (!t) return null; const n = parseInt(t, 10); return n > 0 && n <= 40 && /^\d+$/.test(t) ? n : NaN; };
+
 const novoIdInimigo = () => "i_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const lerIniciativa = v => { const n = parseInt(String(v ?? "").trim(), 10); return Number.isFinite(n) ? n : null; };
 
@@ -1832,6 +2035,7 @@ function renderCombateMestre() {
       const acao = b.dataset.acao;
       if (acao === "subir") return subirNaOrdem(pid);
       if (acao === "valor") return modalAjustarVida(pid);
+      if (acao === "cond") return modalCondicoes(pid);
       mudarVida(pid, Number(acao));
     }));
   });
@@ -1865,8 +2069,9 @@ function htmlParticipanteMestre(pid, c) {
       <div class="meio">
         <div class="nome">${p.tipo === "jogador" ? htmlAvatar(foto, 24) + " " + esc(nome)
           : (p.tipo === "npc" ? htmlAvatar(foto, 24) + " " : "") + `<span class="ver-monstro" data-ver>${esc(nome)}</span>`}</div>
-        <div class="det">${pv}${pvMax ? " / " + pvMax : ""} PV · ${e.texto}${p.tipo === "npc" ? " · NPC " + (p.lado === "aliado" ? "aliado" : "inimigo") : ""}</div>
+        <div class="det">${pv}${pvMax ? " / " + pvMax : ""} PV · ${e.texto}${p.tipo === "npc" ? " · NPC " + (p.lado === "aliado" ? "aliado" : "inimigo") : ""}${textoAtaque(p) ? " · " + textoAtaque(p) : ""}</div>
         ${htmlBarraVida(pv, pvMax, vidaOculta(p))}
+        <div>${htmlCondicoes(p)}<button class="cond-add" data-acao="cond" title="Condições">+ condição</button></div>
       </div>
       <div class="bts">
         <button data-acao="-1">−1</button><button data-acao="-5">−5</button><button data-acao="valor" title="Dano ou cura">±</button><button data-acao="subir" title="Subir na ordem">↑</button>
@@ -1992,7 +2197,8 @@ function ligarEscolherNpcs(caixa, jaNaLuta, aoCriar) {
       const n = estado.npcs.find(x => x.id === linha.dataset.escolherNpc);
       if (!n) return;
       if (jaNaLuta(n.id)) return toast(n.nome + " já está no combate.");
-      aoCriar({ id: "n_" + n.id, grupo: "n_" + n.id, npcId: n.id, nome: n.nome, lado: b.dataset.lado, pvMax: n.pvMax ?? "", semPv: !n.pvMax, iniciativa: "" });
+      aoCriar({ id: "n_" + n.id, grupo: "n_" + n.id, npcId: n.id, nome: n.nome, lado: b.dataset.lado, pvMax: n.pvMax ?? "", semPv: !n.pvMax, iniciativa: "",
+        ca: n.ca ?? null, ataque: n.ataque ?? null });
     })));
 }
 
@@ -2003,11 +2209,12 @@ function participanteDe(i) {
   if (i.npcId) {
     const pv = parseInt(i.pvMax, 10);
     if (!(pv > 0)) return "Falta o PV de " + i.nome + ".";
-    return { tipo: "npc", npcId: i.npcId, lado: i.lado, nome: i.nome, iniciativa: ini, pv, pvMax: pv,
+    return { tipo: "npc", npcId: i.npcId, lado: i.lado, nome: i.nome, iniciativa: ini, pv, pvMax: pv, ca: i.ca ?? null, ataque: i.ataque ?? null, condicoes: [],
       drops: i.lado === "aliado" ? [] : limparDrops(i.drops) };
   }
   // Cópia do monstro: mudar o bestiário depois não afeta esta luta
-  return { tipo: "inimigo", monstroId: i.monstroId, nome: i.nome, iniciativa: ini, pv: i.pvMax, pvMax: i.pvMax, drops: limparDrops(i.drops) };
+  return { tipo: "inimigo", monstroId: i.monstroId, nome: i.nome, iniciativa: ini, pv: i.pvMax, pvMax: i.pvMax, ca: i.ca ?? null, ataque: i.ataque ?? null,
+    condicoes: [], drops: limparDrops(i.drops) };
 }
 
 // =====================================================================
@@ -2143,7 +2350,7 @@ function criarCopias(mo, qtd, jaExistem) {
     grupo: base,
     monstroId: mo.id,
     nome: numerar ? mo.nome + " " + (jaExistem + k + 1) : mo.nome,
-    pvMax: mo.pvMax,
+    pvMax: mo.pvMax, ca: mo.ca ?? null, ataque: mo.ataque ?? null,
     iniciativa: ""
   }));
 }
@@ -2353,7 +2560,7 @@ function modalVerMonstro(pid) {
   const mo = p.tipo === "npc" ? estado.npcs.find(n => n.id === p.npcId) : estado.monstros.find(m => m.id === p.monstroId);
   abrirModal(`
     <h3>${esc(p.nome)}</h3>
-    <div style="color:var(--mutado)">${p.pv} / ${p.pvMax} PV</div>
+    <div style="color:var(--mutado)">${p.pv} / ${p.pvMax} PV${textoAtaque(p) ? " · " + textoAtaque(p) : ""}</div>
     ${mo?.foto ? `<img class="foto-grande" src="${mo.foto}" alt="">` : ""}
     ${mo?.notas ? `<p style="white-space:pre-wrap">${esc(mo.notas)}</p>`
       : `<p class="vazio">${mo ? "Sem notas." : "Não está mais no acervo."}</p>`}
@@ -2394,6 +2601,22 @@ const limpar = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !==
 const lerNumero = v => parseFloat(String(v ?? "").trim().replace(",", "."));
 const TAMANHOS = { pequena: "Pequena", media: "Média", grande: "Grande" };
 const ESTADOS_NPC = { vivo: "Vivo", desaparecido: "Desaparecido", morto: "† Morto" };
+// Onde o equipamento é usado. Ferramentas têm 3 vagas; o corpo tem 1 de cada
+// (acessórios: 3, ou o que o mestre definir para o jogador).
+const ENCAIXES = { nenhum: "Nenhum (item comum)", ferramenta: "Ferramenta (até 3 equipadas; 1 por jogador)", cabeca: "Cabeça",
+  tronco: "Tronco e pernas", luva: "Luvas", bota: "Botas", acessorio: "Acessório (anel, colar, escudo...)" };
+const NOMES_VAGA = { cabeca: "Cabeça", tronco: "Tronco e pernas", luva: "Luvas", bota: "Botas", acessorio: "Acessório" };
+const VAGAS_CORPO = ["cabeca", "tronco", "luva", "bota", "acessorio"];
+const ehCorpo = e => VAGAS_CORPO.includes(e?.encaixe);
+const TIPOS_ARMADURA = { leve: "leve", media: "média", pesada: "pesada" };
+const textoBonus = b => !b ? "" : [...(b.mods ?? []).map(x => sinal(x.v) + " " + x.a), b.ca ? "CA " + sinal(b.ca) : "",
+  b.resistencias?.length ? "resistência: " + b.resistencias.join(", ") : "", ...(b.pericias ?? [])].filter(Boolean).join(", ");
+const textoArmadura = a => !a ? "" : "armadura " + TIPOS_ARMADURA[a.tipo] + ": CA " + a.base
+  + (a.tipo === "leve" ? " + DES" : a.tipo === "media" ? " + DES (máx. 2)" : "")
+  + (a.forMin ? " · FOR " + a.forMin : "") + (a.furtDesv ? " · desvantagem em Furtividade" : "");
+const textoUso = (u, racao) => [u && "utilizável", u?.cura && "recupera " + u.cura + " PV", u?.soAcampamento && "só no acampamento",
+  racao && "ração: libera o descanso longo"].filter(Boolean).join(" · ");
+const ehCura = t => /^\d+$/.test(t) || /^\d+d\d+([+-]\d+)?$/i.test(t);
 const DADOS = [4, 6, 8, 10, 12, 20];
 // { qtd: 2, dado: 6, bonus: 1 } → "2d6+1"
 const textoDano = d => !d ? "" : d.qtd + "d" + d.dado + (d.bonus > 0 ? "+" + d.bonus : d.bonus < 0 ? String(d.bonus) : "");
@@ -2405,7 +2628,7 @@ function usarAcervo(codigo) {
   estado.pararMonstros?.();
   estado.pararMonstros = null;
   estado.monstros = []; estado.armas = []; estado.equipamentos = []; estado.documentosAcervo = [];
-  estado.npcs = []; estado.conexoes = {}; estado.receitasAcervo = null; estado.titulosAcervo = []; estado.puzzlesAcervo = [];
+  estado.npcs = []; estado.conexoes = {}; estado.receitasAcervo = null; estado.titulosAcervo = []; estado.puzzlesAcervo = []; estado.estadosAcervo = []; estado.questsAcervo = [];
   if (estado.acervo) {
     const porNome = lista => lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     const paradas = [
@@ -2416,7 +2639,9 @@ function usarAcervo(codigo) {
       banco.ouvirAcervo(estado.acervo, "npcs", l => { estado.npcs = porNome(l); sincronizarNpcs(); renderAcervo(); atualizarNpcAberto(); }),
       banco.ouvirAcervo(estado.acervo, "receitas", l => { estado.receitasAcervo = porNome(l); sincronizarReceitas(); renderAcervo(); }),
       banco.ouvirAcervo(estado.acervo, "titulos", l => { estado.titulosAcervo = porNome(l); sincronizarTitulos(); renderAcervo(); }),
-      banco.ouvirAcervo(estado.acervo, "puzzles", l => { estado.puzzlesAcervo = porNome(l); renderAcervo(); })
+      banco.ouvirAcervo(estado.acervo, "puzzles", l => { estado.puzzlesAcervo = porNome(l); renderAcervo(); }),
+      banco.ouvirAcervo(estado.acervo, "estados", l => { estado.estadosAcervo = porNome(l); sincronizarEstados(); renderAcervo(); renderResumo(); }),
+      banco.ouvirAcervo(estado.acervo, "quests", l => { estado.questsAcervo = porNome(l); renderAcervo(); })
     ];
     // Conexões desta mesa (só faz sentido na tela do mestre, dentro de uma mesa)
     if (estado.papel === "mestre" && estado.mesaId)
@@ -2446,22 +2671,27 @@ const GAVETAS = [
   { id: "npcs",         icone: "pessoa",  rotulo: "NPCs",         titulo: "NPCs",                novo: "+ Novo NPC",         lista: () => estado.npcs },
   { id: "receitas",     icone: "martelo", rotulo: "Receitas",     titulo: "Receitas de crafting", novo: "+ Nova receita",    lista: () => estado.receitasAcervo ?? [] },
   { id: "titulos",      icone: "coroa",   rotulo: "Títulos",      titulo: "Títulos",             novo: "+ Novo título",      lista: () => estado.titulosAcervo ?? [] },
-  { id: "puzzles",      icone: "terminal", rotulo: "Puzzles",     titulo: "Puzzles",             novo: "+ Novo puzzle",      lista: () => estado.puzzlesAcervo ?? [] }
+  { id: "puzzles",      icone: "terminal", rotulo: "Puzzles",     titulo: "Puzzles",             novo: "+ Novo puzzle",      lista: () => estado.puzzlesAcervo ?? [] },
+  { id: "estados",      icone: "ampulheta", rotulo: "Estados",    titulo: "Contadores de estado", novo: "+ Novo contador",   lista: () => estado.estadosAcervo ?? [] },
+  { id: "quests",       icone: "quest",   rotulo: "Quests",       titulo: "Quests secundárias",  novo: "+ Nova quest",       lista: () => estado.questsAcervo ?? [] }
 ];
 
 // Linha de resumo que aparece embaixo do nome (só o mestre vê o preço)
 function resumoItem(gaveta, it) {
   const preco = it.preco != null ? it.preco + " créditos" : null;
-  if (gaveta === "bestiario") return [it.pvMax + " PV", it.notas].filter(Boolean).join(" · ");
+  if (gaveta === "bestiario") return [it.pvMax + " PV", textoAtaque(it), it.notas].filter(Boolean).join(" · ");
   if (gaveta === "armas") {
     const mun = it.tipo === "fogo" ? estado.equipamentos.find(e => e.id === it.municaoId)?.nome : null;
     return [TAMANHOS[it.tamanho], it.tipo === "fogo" ? "De fogo" : "Branca", textoDano(it.dano), kg(it.peso), mun && "usa " + mun, preco].filter(Boolean).join(" · ");
   }
   if (gaveta === "equipamentos") return [kg(it.peso), it.craft && "material de craft", it.ferramenta && "ferramenta",
+    ehCorpo(it) && NOMES_VAGA[it.encaixe].toLowerCase(), textoArmadura(it.armadura), textoBonus(it.bonus), textoUso(it.uso, it.racao),
     it.coletaCom && "coletado com " + it.coletaCom.nome + " (máx. " + (it.coletaMax ?? 5) + ")", preco].filter(Boolean).join(" · ");
   if (gaveta === "receitas") return textoReceita(it);
   if (gaveta === "titulos") return textoTitulo(it);
   if (gaveta === "puzzles") return textoPuzzle(it);
+  if (gaveta === "quests") return textoQuest(it);
+  if (gaveta === "estados") return ["0 a " + it.max, it.tira ? "descanso longo tira " + it.tira : "", it.oculto ? "começa oculto" : ""].filter(Boolean).join(" · ");
   if (gaveta === "npcs") {
     const m = estado.npcsMesa.find(n => n.id === it.id);
     const quem = m ? estado.jogadores.filter(j => m.conhecem?.[j.id]).map(j => j.nome) : [];
@@ -2471,7 +2701,7 @@ function resumoItem(gaveta, it) {
   return it.pasta || "Sem pasta";
 }
 
-const iconeDe = (gaveta, it) => gaveta === "puzzles" ? ICONE_PUZZLE[it.tipo] ?? "terminal" : gaveta === "titulos" ? "coroa" : gaveta === "receitas" ? "martelo" : gaveta === "npcs" ? "pessoa" : gaveta === "bestiario" ? "zumbi" : gaveta === "armas" ? (it.tipo === "fogo" ? "pistola" : "faca") : gaveta === "documentos" ? "doc" : "caixa";
+const iconeDe = (gaveta, it) => gaveta === "quests" ? "quest" : gaveta === "estados" ? "ampulheta" : gaveta === "puzzles" ? ICONE_PUZZLE[it.tipo] ?? "terminal" : gaveta === "titulos" ? "coroa" : gaveta === "receitas" ? "martelo" : gaveta === "npcs" ? "pessoa" : gaveta === "bestiario" ? "zumbi" : gaveta === "armas" ? (it.tipo === "fogo" ? "pistola" : "faca") : gaveta === "documentos" ? "doc" : "caixa";
 
 function htmlGaveta(gaveta) {
   const g = GAVETAS.find(x => x.id === gaveta);
@@ -2564,6 +2794,8 @@ function renderAcervo() {
     else if (sub === "receitas") modalReceita(it);
     else if (sub === "titulos") modalTitulo(it);
     else if (sub === "puzzles") modalLiberarPuzzle(it);
+    else if (sub === "estados") modalEstado(it);
+    else if (sub === "quests") modalLiberarQuest(it);
     else modalEnviarDoAcervo(sub, it);
   }));
   // Retirar NPC que sobrou na mesa (pede dois toques)
@@ -2599,6 +2831,8 @@ function abrirFormulario(gaveta, item) {
   if (gaveta === "receitas") return modalReceita(item);
   if (gaveta === "titulos") return modalTitulo(item);
   if (gaveta === "puzzles") return modalPuzzle(item);
+  if (gaveta === "estados") return modalEstado(item);
+  if (gaveta === "quests") return modalQuest(item);
   return modalDocumento(item);
 }
 
@@ -2720,6 +2954,8 @@ function modalArma(arma) {
 }
 
 function modalEquipamento(eq) {
+  const enc = eq?.encaixe ?? (eq?.ferramenta ? "ferramenta" : "nenhum");
+  const modEq = a => { const v = eq?.bonus?.mods?.find(x => x.a === a)?.v; return v ? sinal(v) : ""; };
   modalFicha({
     titulo: eq ? "Editar equipamento" : "Novo equipamento",
     gaveta: "equipamentos",
@@ -2731,14 +2967,67 @@ function modalEquipamento(eq) {
         <label style="margin:0">Preço (créditos) <input id="eq-preco" type="text" inputmode="decimal" placeholder="opcional" value="${esc(eq?.preco ?? "")}"></label>
       </div>
       <label class="check"><input id="eq-craft" type="checkbox" ${eq?.craft ? "checked" : ""}> Material de craft</label>
-      <label class="check"><input id="eq-ferramenta" type="checkbox" ${eq?.ferramenta ? "checked" : ""}> É ferramenta (precisa equipar; até 3 equipadas; 1 por jogador)</label>
+      <label>Onde se usa <select id="eq-encaixe">${Object.entries(ENCAIXES).map(([v, t]) => `<option value="${v}" ${v === enc ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+      <div data-eq="corpo">
+        <label>Bônus quando equipado <span style="text-transform:none; letter-spacing:.2px">(ex.: 1 ou -1; vazio = nada)</span></label>
+        <div class="calc-atr" style="margin-top:0">${ATRIBUTOS.map(a => `
+          <div class="calc-cx"><span>${a}</span><input data-eq-mod="${a}" type="text" placeholder="0" value="${modEq(a)}"></div>`).join("")}
+          <div class="calc-cx"><span>CA</span><input id="eq-ca" type="text" placeholder="0" value="${eq?.bonus?.ca ? sinal(eq.bonus.ca) : ""}"></div></div>
+        <label>Proficiência em testes de resistência</label>
+        <div class="chips">${ATRIBUTOS.map(a => `<label class="check" style="margin:0"><input type="checkbox" data-eq-res="${a}" ${eq?.bonus?.resistencias?.includes(a) ? "checked" : ""}> ${a}</label>`).join("")}</div>
+        <label>Proficiência em perícias</label>
+        <div class="grade-2">${PERICIAS.map(([nome]) => `<label class="check" style="margin:2px 0"><input type="checkbox" data-eq-per="${esc(nome)}" ${eq?.bonus?.pericias?.includes(nome) ? "checked" : ""}> ${nome}</label>`).join("")}</div>
+      </div>
+      <div data-eq="tronco">
+        <label>Armadura <select id="eq-arm"><option value="">Não é armadura</option>${[["leve", "Leve: CA base + DES"], ["media", "Média: CA base + DES (máx. +2)"], ["pesada", "Pesada: CA base, sem DES"]].map(([v, t]) =>
+          `<option value="${v}" ${eq?.armadura?.tipo === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <div class="grade-2">
+          <label style="margin:0">CA base <input id="eq-ca-base" type="text" inputmode="numeric" placeholder="ex.: 11" value="${esc(eq?.armadura?.base ?? "")}"></label>
+          <label style="margin:0">FOR mínima <input id="eq-for-min" type="text" inputmode="numeric" placeholder="opcional" value="${esc(eq?.armadura?.forMin ?? "")}"></label>
+        </div>
+        <label class="check"><input id="eq-furt" type="checkbox" ${eq?.armadura?.furtDesv ? "checked" : ""}> Desvantagem em Furtividade</label>
+      </div>
+      <div data-eq="nenhum">
+        <label class="check"><input id="eq-uso" type="checkbox" ${eq?.uso ? "checked" : ""}> Utilizável (vira consumível: o botão Usar gasta 1)</label>
+        <div id="eq-uso-op">
+          <label>Recupera PV (opcional) <input id="eq-cura" maxlength="12" placeholder="ex.: 5 ou 2d4+2" value="${esc(eq?.uso?.cura ?? "")}"></label>
+          <label class="check"><input id="eq-so-acamp" type="checkbox" ${eq?.uso?.soAcampamento ? "checked" : ""}> Só no acampamento (comida)</label>
+        </div>
+        <label class="check"><input id="eq-racao" type="checkbox" ${eq?.racao ? "checked" : ""}> Ração: libera o descanso longo do grupo</label>
+      </div>
       <label>Coletado com (opcional) <select id="eq-coleta"><option value="">Nada: item comum</option>${estado.equipamentos.filter(x => x.ferramenta && x.id !== eq?.id).map(x =>
         `<option value="${esc(x.id)}" ${eq?.coletaCom?.itemId === x.id ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></label>
       <label>Máximo na mochila (se for coletado) <input id="eq-coleta-max" type="text" inputmode="numeric" value="${esc(eq?.coletaMax ?? 5)}"></label>
       <label>Notas (opcional) <textarea id="eq-notas" maxlength="500">${esc(eq?.notas ?? "")}</textarea></label>`,
+    aoAbrir: caixa => {
+      const mostrar = () => {
+        const v = $("#eq-encaixe", caixa).value;
+        caixa.querySelectorAll("[data-eq]").forEach(d => d.classList.toggle("oculto",
+          !(d.dataset.eq === v || (d.dataset.eq === "corpo" && VAGAS_CORPO.includes(v)))));
+        $("#eq-uso-op", caixa).classList.toggle("oculto", !$("#eq-uso", caixa).checked);
+      };
+      $("#eq-encaixe", caixa).addEventListener("change", mostrar);
+      $("#eq-uso", caixa).addEventListener("change", mostrar);
+      mostrar();
+    },
     lerCampos: caixa => {
       const nome = valorDe(caixa, "#eq-nome").trim();
       if (!nome) return "Dê um nome ao equipamento.";
+      const encaixe = valorDe(caixa, "#eq-encaixe"), corpo = VAGAS_CORPO.includes(encaixe);
+      const inteiro = (txt, min, max) => { txt = String(txt).trim().replace("−", "-"); if (!txt) return 0; const n = parseInt(txt, 10); return Number.isFinite(n) && n >= min && n <= max && /^[+-]?\d+$/.test(txt) ? n : NaN; };
+      const mods = [];
+      for (const a of ATRIBUTOS) {
+        const n = inteiro($(`[data-eq-mod="${a}"]`, caixa).value, -10, 10);
+        if (Number.isNaN(n)) return "Bônus de " + a + " inválido (use de -10 a +10).";
+        if (n) mods.push({ a, v: n });
+      }
+      const ca = inteiro(valorDe(caixa, "#eq-ca"), -5, 10);
+      if (Number.isNaN(ca)) return "Bônus de CA inválido (use de -5 a +10).";
+      const armTipo = valorDe(caixa, "#eq-arm"), base = inteiro(valorDe(caixa, "#eq-ca-base"), 1, 30), forMin = inteiro(valorDe(caixa, "#eq-for-min"), 1, 30);
+      if (encaixe === "tronco" && armTipo && !(base > 0)) return "Digite a CA base da armadura (ex.: 11).";
+      if (encaixe === "tronco" && Number.isNaN(forMin)) return "FOR mínima inválida.";
+      const usavel = $("#eq-uso", caixa).checked, cura = valorDe(caixa, "#eq-cura").trim().toLowerCase().replace(/\s/g, "");
+      if (encaixe === "nenhum" && usavel && cura && !ehCura(cura)) return "Recupera PV: use um número (5) ou dados (2d4+2).";
       const peso = lerNumero(valorDe(caixa, "#eq-peso"));
       if (!(peso >= 0)) return "Peso inválido.";
       const preco = lerPreco(valorDe(caixa, "#eq-preco"));
@@ -2746,7 +3035,12 @@ function modalEquipamento(eq) {
       const ferr = estado.equipamentos.find(x => x.id === valorDe(caixa, "#eq-coleta"));
       const max = parseInt(valorDe(caixa, "#eq-coleta-max"), 10);
       if (ferr && !(max > 0)) return "Máximo na mochila inválido.";
-      return { nome, peso, preco, craft: $("#eq-craft", caixa).checked, ferramenta: $("#eq-ferramenta", caixa).checked,
+      return { nome, peso, preco, craft: $("#eq-craft", caixa).checked, encaixe, ferramenta: encaixe === "ferramenta",
+        bonus: corpo ? { mods, ca, resistencias: ATRIBUTOS.filter(a => $(`[data-eq-res="${a}"]`, caixa).checked),
+          pericias: PERICIAS.map(([n]) => n).filter(n => $(`[data-eq-per="${n}"]`, caixa).checked) } : null,
+        armadura: encaixe === "tronco" && armTipo ? { tipo: armTipo, base, forMin: forMin || null, furtDesv: $("#eq-furt", caixa).checked } : null,
+        uso: encaixe === "nenhum" && usavel ? { cura: cura || null, soAcampamento: $("#eq-so-acamp", caixa).checked } : null,
+        racao: encaixe === "nenhum" && $("#eq-racao", caixa).checked,
         coletaCom: ferr ? { itemId: ferr.id, nome: ferr.nome } : null, coletaMax: ferr ? max : null,
         notas: valorDe(caixa, "#eq-notas").trim() };
     }
@@ -2816,12 +3110,19 @@ function modalNpc(npc) {
       <label>Nome <input id="np-nome" maxlength="40" placeholder="ex.: Marta" value="${esc(npc?.nome ?? "")}"></label>
       <label>Função / local <input id="np-funcao" maxlength="60" placeholder="ex.: Ferreira · Vila Cinza" value="${esc(npc?.funcao ?? "")}"></label>
       <label>PV (para o combate) <input id="np-pv" type="text" inputmode="numeric" placeholder="ex.: 12" value="${esc(npc?.pvMax ?? "")}"></label>
+      <div class="grade-2">
+        <label style="margin:0">CA <input id="np-ca" type="text" inputmode="numeric" placeholder="ex.: 12" value="${esc(npc?.ca ?? "")}"></label>
+        <label style="margin:0">Bônus de ataque <input id="np-atq" type="text" placeholder="ex.: +4" value="${npc?.ataque != null ? sinal(npc.ataque) : ""}"></label>
+      </div>
       <label>Notas secretas (só você vê) <textarea id="np-notas" maxlength="800" placeholder="Segredos, ligação com o culto...">${esc(npc?.notas ?? "")}</textarea></label>`,
     lerCampos: caixa => {
       const nome = valorDe(caixa, "#np-nome").trim();
       if (!nome) return "Dê um nome ao NPC.";
       const pv = parseInt(valorDe(caixa, "#np-pv"), 10);
-      return { nome, funcao: valorDe(caixa, "#np-funcao").trim(), pvMax: pv > 0 ? pv : null, notas: valorDe(caixa, "#np-notas").trim() };
+      const ca = lerCA(valorDe(caixa, "#np-ca")), ataque = lerBonusAtaque(valorDe(caixa, "#np-atq"));
+      if (Number.isNaN(ca)) return "CA inválida.";
+      if (Number.isNaN(ataque)) return "Bônus de ataque inválido (ex.: +4).";
+      return { nome, funcao: valorDe(caixa, "#np-funcao").trim(), pvMax: pv > 0 ? pv : null, ca, ataque, notas: valorDe(caixa, "#np-notas").trim() };
     }
   });
 }
@@ -3101,6 +3402,9 @@ async function resolverPedido(p, status) {
 function copiaParaMochila(gaveta, it) {
   const base = { nome: it.nome, peso: it.peso ?? 0, foto: it.foto ?? null, notas: it.notas ?? "", categoria: gaveta === "armas" ? "arma" : "equipamento" };
   if (gaveta === "equipamentos" && it.ferramenta) base.ferramenta = true;
+  if (gaveta === "equipamentos" && ehCorpo(it)) Object.assign(base, { encaixe: it.encaixe, bonus: it.bonus ?? null, armadura: it.armadura ?? null });
+  if (gaveta === "equipamentos" && it.uso) base.uso = it.uso;
+  if (gaveta === "equipamentos" && it.racao) base.racao = true;
   if (gaveta === "armas") Object.assign(base, {
     tipo: it.tipo, tamanho: it.tamanho, dano: it.dano, municaoId: it.municaoId ?? null,
     municaoNome: estado.equipamentos.find(e => e.id === it.municaoId)?.nome
@@ -3220,6 +3524,10 @@ function modalMonstro(monstro, aoSalvar, aoCancelar) {
     <h3>${editando ? "Editar monstro" : "Novo monstro"}</h3>
     <label>Nome <input id="mo-nome" maxlength="40" placeholder="ex.: Zumbi" value="${esc(monstro?.nome ?? "")}"></label>
     <label>PV máximo <input id="mo-pv" type="text" inputmode="numeric" placeholder="ex.: 12" value="${esc(monstro?.pvMax ?? "")}"></label>
+    <div class="grade-2">
+      <label style="margin:0">CA <input id="mo-ca" type="text" inputmode="numeric" placeholder="ex.: 8" value="${esc(monstro?.ca ?? "")}"></label>
+      <label style="margin:0">Bônus de ataque <input id="mo-atq" type="text" placeholder="ex.: +3" value="${monstro?.ataque != null ? sinal(monstro.ataque) : ""}"></label>
+    </div>
     <label>Notas (opcional) <textarea id="mo-notas" maxlength="500" placeholder="Ataques, fraquezas, o que carrega...">${esc(monstro?.notas ?? "")}</textarea></label>
     <label>Foto (opcional) <input id="mo-foto" type="file" accept="image/*"></label>
     <div id="mo-previa">${monstro?.foto ? htmlFoto(monstro.foto, "foto previa") : ""}</div>
@@ -3244,8 +3552,11 @@ function modalMonstro(monstro, aoSalvar, aoCancelar) {
       const pvMax = parseInt($("#mo-pv", caixa).value, 10);
       if (!nome) return toast("Dê um nome ao monstro.");
       if (!(pvMax > 0)) return toast("PV inválido.");
+      const ca = lerCA($("#mo-ca", caixa).value), ataque = lerBonusAtaque($("#mo-atq", caixa).value);
+      if (Number.isNaN(ca)) return toast("CA inválida.");
+      if (Number.isNaN(ataque)) return toast("Bônus de ataque inválido (ex.: +3).");
       e.target.disabled = true;
-      const dados = { nome, pvMax, notas: $("#mo-notas", caixa).value.trim(), foto };
+      const dados = { nome, pvMax, ca, ataque, notas: $("#mo-notas", caixa).value.trim(), foto };
       try {
         const id = await banco.salvarMonstro(estado.acervo, dados, monstro?.id);
         toast(editando ? "Monstro atualizado" : "Salvo no bestiário: " + nome);
@@ -3352,7 +3663,17 @@ function renderVida(eu) {
   $("#j-monitor").className = "monitor " + e.classe + (!pvMax || pv <= 0 ? " parado" : "");
   const campo = $("#j-pvmax");
   if (document.activeElement !== campo) campo.value = pvMax || "";
+  $("#j-dv").textContent = eu?.dvMax ? (eu.dv ?? eu.dvMax) + " / " + eu.dvMax : "—";
+  const cdv = $("#j-dvmax");
+  if (document.activeElement !== cdv) cdv.value = eu?.dvMax || "";
 }
+// Dados de Vida (5e): um por nível. O descanso curto gasta; o longo devolve metade.
+$("#j-dvmax").addEventListener("change", e => {
+  const max = parseInt(e.target.value, 10);
+  if (!(max > 0 && max <= 30)) return toast("Dados de vida: use o seu nível (1 a 20).");
+  const eu = euMesmo();
+  banco.atualizarJogador(estado.mesaId, estado.jogadorId, { dvMax: max, dv: eu?.dvMax ? Math.min(eu.dv ?? max, max) : max });
+});
 
 document.querySelectorAll(".pv-bt").forEach(b => b.addEventListener("click", () => {
   const eu = estado.jogadores.find(j => j.id === estado.jogadorId);
@@ -3392,7 +3713,7 @@ function renderCombateJogador() {
         if (vidaOculta(p)) return `
           <div class="part ${atual}">
             <span class="ini">${esc(p.iniciativa)}</span>
-            <div class="meio"><div class="nome">${esc(p.nome)}</div></div>
+            <div class="meio"><div class="nome">${esc(p.nome)}</div>${htmlCondicoes(p)}</div>
           </div>`;
         const { pv, pvMax, nome, foto } = vidaDe(p);
         const e = estadoVida(pv, pvMax);
@@ -3403,6 +3724,7 @@ function renderCombateJogador() {
               <div class="nome">${htmlAvatar(foto, 24)} ${esc(nome)}${pid === meuId ? " (você)" : p.tipo === "npc" ? " (aliado)" : ""}</div>
               <div class="det">${pv}${pvMax ? " / " + pvMax : ""} PV · ${e.texto}</div>
               ${htmlBarraVida(pv, pvMax)}
+              ${htmlCondicoes(p)}
             </div>
           </div>`;
       }).join("")}
@@ -3418,6 +3740,7 @@ async function iniciarJogador() {
   mostrarPainel("mochila");
   ["arquivos", "pessoas", "craft"].forEach(n => marcarSelo(n, false));
   estado.tituloVisto = undefined;
+  estado.estadosVistos = undefined;
   estado.meVi = false;
   $("#j-mesa").textContent = "Mesa " + estado.mesaNome;
   $("#j-nome").textContent = estado.jogadorNome;
@@ -3458,6 +3781,27 @@ async function iniciarJogador() {
     }
     estado.meusPedidos = lista.filter(p => p.status === "pendente");
     renderCraft();
+  }));
+
+  // Quests: aviso quando chega uma nova, quando uma etapa é marcada e quando acaba
+  let questsVistas = null;
+  estado.minhasQuests = [];
+  estado.pararDeOuvir.push(banco.ouvirQuests(estado.mesaId, lista => {
+    const meus = lista.filter(q => q.para?.[estado.jogadorId]);
+    if (questsVistas) {
+      let novidade = false;
+      for (const q of meus) {
+        const antes = questsVistas.get(q.id);
+        if (!antes) { toast("Nova quest: " + q.nome); navigator.vibrate?.(200); novidade = true; continue; }
+        if (q.status !== antes.status) { toast((q.status === "concluida" ? "Quest concluída: " : "Quest falhou: ") + q.nome); novidade = true; }
+        const feitas = (q.etapas ?? []).filter(e => e.feita).length;
+        if (feitas > antes.feitas) { toast("Etapa concluída: " + q.nome); novidade = true; }
+      }
+      if (novidade && estado.painel !== "arquivos") marcarSelo("arquivos", true);
+    }
+    questsVistas = new Map(meus.map(q => [q.id, { status: q.status, feitas: (q.etapas ?? []).filter(e => e.feita).length }]));
+    estado.minhasQuests = meus;
+    renderQuestsJogador();
   }));
 
   // Puzzles liberados para mim. Quando o mestre libera, o puzzle sobe na tela.
@@ -3542,10 +3886,34 @@ async function iniciarJogador() {
     estado.jogadores = jogadores;   // para mostrar a vida dos colegas no combate
     $("#j-avatar").innerHTML = htmlAvatar(eu?.foto, 52);
     renderTitulo(eu);
+    renderEstadosJogador(eu);
     renderCarga();
     renderVida(eu);
     renderCarteira();
     renderCombateJogador();
+    renderAcampamentoJogador();
+    reabrirAcampamento();
+  }));
+
+  // Acampamento: avisa quando o mestre monta, quando pede descanso e quando acaba
+  let acampAntes;
+  estado.acampamento = null;
+  estado.pararDeOuvir.push(banco.ouvirAcampamento(estado.mesaId, a => {
+    if (acampAntes !== undefined) {
+      if (a && !acampAntes) { toast("O mestre montou acampamento"); navigator.vibrate?.(200); }
+      else if (!a && acampAntes) { toast("Acampamento encerrado"); if (estado.acampAberto) fecharModal(); }
+      if (a?.descanso?.id && a.descanso.id !== acampAntes?.descanso?.id) { toast("Descanso curto: gaste seus Dados de Vida"); navigator.vibrate?.(200); }
+      if (a?.ultimoLongo?.em && a.ultimoLongo.em !== acampAntes?.ultimoLongo?.em) { toast("Descanso longo: vida cheia"); navigator.vibrate?.(200); }
+    }
+    acampAntes = a;
+    estado.acampamento = a;
+    renderAcampamentoJogador();
+    reabrirAcampamento();
+  }));
+  estado.bau = [];
+  estado.pararDeOuvir.push(banco.ouvirBau(estado.mesaId, estado.jogadorId, l => {
+    estado.bau = l.filter(e => e.qtd > 0).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    reabrirAcampamento();
   }));
 
   // Combate: avisa "Sua vez!" quando o turno chega neste jogador
@@ -3576,6 +3944,7 @@ async function iniciarJogador() {
     }
     anterior = new Map(inv.map(e => [e.itemId, e.qtd]));
     estado.inventario = inv.filter(e => e.qtd > 0).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    reabrirAcampamento();
     renderMochila();
     renderCraft();
     renderCarga();
@@ -3661,7 +4030,7 @@ function renderMochila() {
   let casas = 0;
   const slots = inv.map(e => {
     casas += largo(e) ? 2 : 1;
-    return `<button class="slot ${largo(e) ? "largo" : ""} ${e.itemId === estado.itemSel ? "sel" : ""} ${e.ferramenta && e.equipado ? "equip" : ""}" data-sel="${esc(e.itemId)}" aria-label="${esc(e.nome)}, ${e.qtd}">
+    return `<button class="slot ${largo(e) ? "largo" : ""} ${e.itemId === estado.itemSel ? "sel" : ""} ${(e.ferramenta || ehCorpo(e)) && e.equipado ? "equip" : ""}" data-sel="${esc(e.itemId)}" aria-label="${esc(e.nome)}, ${e.qtd}">
       ${e.foto ? `<span class="foto-slot" style="background-image:url('${e.foto}')"></span>` : `<span class="nm">${esc(e.nome)}</span>${ic(icone(e))}`}
       ${e.qtd > 1 ? `<span class="qt">${e.qtd}</span>` : ""}</button>`;
   }).join("");
@@ -3677,11 +4046,15 @@ function renderMochila() {
         ${linhaArma(e)}
         ${linhaMunicao(e)}
         ${e.ferramenta ? `<div class="det">Ferramenta · ${e.equipado ? "equipada" : "não equipada"}</div>` : ""}
+        ${ehCorpo(e) ? `<div class="det">${NOMES_VAGA[e.encaixe]} · ${e.equipado ? "equipado" : "não equipado"}${textoBonus(e.bonus) ? " · " + esc(textoBonus(e.bonus)) : ""}</div>` : ""}
+        ${e.armadura ? `<div class="det">${esc(textoArmadura(e.armadura))}</div>` : ""}
+        ${e.uso || e.racao ? `<div class="det">${esc(textoUso(e.uso, e.racao))}</div>` : ""}
         <div class="det">${e.qtd}× · ${kg(e.peso)} cada · total ${kg(e.peso * e.qtd)}</div>
       </div>
       <div class="bts">
         ${ehFogo(e) ? `<button data-atirar="${esc(e.itemId)}" class="primario pequeno" title="Gasta 1 munição">${ic("alvo")} Atirar</button>` : ""}
-        ${e.ferramenta ? `<button data-equipar="${esc(e.itemId)}" class="${e.equipado ? "" : "primario pequeno"}">${e.equipado ? "Desequipar" : "Equipar"}</button>` : ""}
+        ${e.uso ? `<button data-usar="${esc(e.itemId)}" class="primario pequeno">Usar</button>` : ""}
+        ${e.ferramenta || ehCorpo(e) ? `<button data-equipar="${esc(e.itemId)}" class="${e.equipado ? "" : "primario pequeno"}">${e.equipado ? "Desequipar" : "Equipar"}</button>` : ""}
         <button data-largar="${esc(e.itemId)}" title="Largar 1">${ic("menos")} Largar</button>
       </div>
     </div>`;
@@ -3696,14 +4069,13 @@ function renderMochila() {
     if (e) banco.alterarQtd(estado.mesaId, estado.jogadorId, e.itemId, -1, e.qtd);
   }));
 
-  // Ferramentas: no máximo 3 equipadas ao mesmo tempo
   caixa.querySelectorAll("[data-equipar]").forEach(b => b.addEventListener("click", () => {
     const e = estado.inventario.find(x => x.itemId === b.dataset.equipar);
-    if (!e) return;
-    if (!e.equipado && estado.inventario.filter(x => x.ferramenta && x.equipado).length >= 3)
-      return toast("Você já tem 3 ferramentas equipadas. Desequipe uma antes.");
-    banco.definirEquipado(estado.mesaId, estado.jogadorId, e.itemId, !e.equipado);
-    toast((e.equipado ? "Desequipado: " : "Equipado: ") + e.nome);
+    if (e) equiparItem(e, !e.equipado);
+  }));
+  caixa.querySelectorAll("[data-usar]").forEach(b => b.addEventListener("click", () => {
+    const e = estado.inventario.find(x => x.itemId === b.dataset.usar);
+    if (e) usarItem(e);
   }));
   // Atirar: gasta sempre 1 da munição da arma; sem munição, não deixa
   caixa.querySelectorAll("[data-atirar]").forEach(b => b.addEventListener("click", () => {
@@ -3729,6 +4101,465 @@ function renderMochila() {
       <div class="acoes"><button id="ver-fechar">Fechar</button></div>`,
       cx => $("#ver-fechar", cx).addEventListener("click", fecharModal));
   }));
+}
+
+// Equipar: ferramentas têm 3 vagas. No corpo, 1 por vaga (troca sozinho a peça
+// que estava lá); acessórios até o limite do jogador (3, ou o que o mestre deu).
+const euMesmo = () => estado.jogadores.find(j => j.id === estado.jogadorId);
+const limiteVaga = v => v === "acessorio" ? (euMesmo()?.vagasAcessorio ?? 3) : 1;
+async function equiparItem(e, valor) {
+  const m = estado.mesaId, eu = estado.jogadorId;
+  if (!valor) {
+    await banco.definirEquipado(m, eu, e.itemId, false);
+    toast("Desequipado: " + e.nome);
+    return true;
+  }
+  if (e.ferramenta && estado.inventario.filter(x => x.ferramenta && x.equipado).length >= 3) {
+    toast("Você já tem 3 ferramentas equipadas. Desequipe uma antes.");
+    return false;
+  }
+  if (ehCorpo(e)) {
+    const usando = estado.inventario.filter(x => x.encaixe === e.encaixe && x.equipado && x.itemId !== e.itemId), lim = limiteVaga(e.encaixe);
+    if (usando.length >= lim) {
+      if (lim !== 1) { toast(`Você já usa ${lim} acessórios. Desequipe um antes.`); return false; }
+      await banco.definirEquipado(m, eu, usando[0].itemId, false);   // troca a peça
+    }
+  }
+  await banco.definirEquipado(m, eu, e.itemId, true);
+  toast("Equipado: " + e.nome);
+  return true;
+}
+// Pede um número (resultado do dado rolado na mesa)
+function pedirNumero(titulo, texto) {
+  return new Promise(ok => {
+    abrirModal(`<h3>${titulo}</h3><p>${texto}</p>
+      <label>Resultado <input id="pn-valor" type="text" inputmode="numeric" autocomplete="off"></label>
+      <div class="acoes" style="grid-template-columns:1fr 1fr"><button id="pn-cancelar">Cancelar</button><button id="pn-ok" class="primario">Confirmar</button></div>`, cx => {
+      const campo = $("#pn-valor", cx);
+      campo.focus();
+      $("#pn-cancelar", cx).addEventListener("click", () => { fecharModal(); ok(null); });
+      $("#pn-ok", cx).addEventListener("click", () => {
+        const n = parseInt(campo.value, 10);
+        if (!(n >= 0)) return toast("Digite o número que saiu no dado.");
+        fecharModal();
+        ok(n);
+      });
+    });
+  });
+}
+// Usar um consumível: cura (número fixo ou dado rolado na mesa) e gasta 1.
+// Comida só no acampamento. O mestre recebe o aviso.
+async function usarItem(e) {
+  const u = e.uso;
+  if (!u) return;
+  if (u.soAcampamento && !estado.acampamento) return toast("Isso só dá para usar no acampamento.");
+  const eu = euMesmo();
+  let cura = 0;
+  if (u.cura) {
+    if (!eu?.pvMax) return toast("Defina seu PV máximo primeiro.");
+    const rolado = /^\d+$/.test(u.cura) ? parseInt(u.cura, 10) : await pedirNumero(esc(e.nome), `Role <b>${esc(u.cura)}</b> na mesa e digite quanto saiu.`);
+    if (rolado === null) return;
+    cura = Math.max(0, Math.min(rolado, eu.pvMax - (eu.pv ?? 0)));
+  }
+  try {
+    if (cura) await banco.alterarPvJogador(estado.mesaId, estado.jogadorId, cura);
+    await banco.alterarQtd(estado.mesaId, estado.jogadorId, e.itemId, -1, e.qtd);
+    await banco.atualizarJogador(estado.mesaId, estado.jogadorId, { ultimoUso: { nome: e.nome, cura, em: Date.now() } });
+    toast("Usou " + e.nome + (u.cura ? ": +" + cura + " PV" : ""));
+  } catch (erro) {
+    console.error(erro);
+    toast("Não deu para usar. Veja sua conexão.");
+  }
+}
+
+// =====================================================================
+// QUESTS SECUNDÁRIAS
+// ---------------------------------------------------------------------
+// O mestre cria no acervo (gaveta Quests) e libera para os jogadores. A mesa
+// guarda uma CÓPIA em mesas/{mesa}/quests (com a recompensa pronta).
+// Só o mestre marca as etapas e decide: Concluída (entrega a recompensa a
+// quem ele escolher) ou Falhou (fica no histórico, sem recompensa).
+// =====================================================================
+const textoQuest = q => [q.npc ? "dada por " + q.npc.nome : "", (q.etapas ?? []).length ? q.etapas.length + " etapas" : "",
+  textoRecompensa(q)].filter(Boolean).join(" · ") || "Sem detalhes";
+const textoRecompensa = q => {
+  const r = [q.recompensa?.item && textoQtd(q.recompensa.item.nome, q.recompensa.qtd ?? 1), q.recompensa?.creditos && q.recompensa.creditos + " créditos",
+    q.recompensa?.doc && "documento " + q.recompensa.doc.nome].filter(Boolean);
+  return r.length ? "dá " + r.join(", ") : "";
+};
+function modalQuest(q) {
+  const itens = itensDoAcervo(), docs = estado.documentosAcervo ?? [];
+  const sel = (v, a) => v === a ? "selected" : "";
+  const atualItem = q?.recompensa?.item ? q.recompensa.item.gaveta + ":" + q.recompensa.item.itemId : "";
+  modalFicha({
+    titulo: q ? "Editar quest" : "Nova quest",
+    gaveta: "quests",
+    item: q,
+    ladoFoto: 900,
+    camposHtml: `
+      <label>Nome <input id="qu-nome" maxlength="50" placeholder="ex.: O remédio da Marta" value="${esc(q?.nome ?? "")}"></label>
+      <label>Descrição (os jogadores leem) <textarea id="qu-desc" maxlength="800">${esc(q?.descricao ?? "")}</textarea></label>
+      <label>Quem deu a quest (opcional) <select id="qu-npc"><option value="">Ninguém</option>${(estado.npcs ?? []).map(n => `<option value="${esc(n.id)}" ${sel(n.id, q?.npc?.id)}>${esc(n.nome)}</option>`).join("")}</select></label>
+      <label>Etapas <span style="text-transform:none; letter-spacing:.2px">(uma por linha, opcional)</span>
+        <textarea id="qu-etapas" maxlength="800" placeholder="Achar o laboratório&#10;Pegar a amostra&#10;Voltar para a vila">${esc((q?.etapas ?? []).join("\n"))}</textarea></label>
+      <label>Recompensa: item <select id="qu-item"><option value="">Nenhum</option>${itens.map(([g, x]) => `<option value="${g}:${esc(x.id)}" ${sel(g + ":" + x.id, atualItem)}>${esc(x.nome)}</option>`).join("")}</select></label>
+      <div class="grade-2">
+        <label style="margin:0">Quantidade <input id="qu-qtd" type="text" inputmode="numeric" value="${esc(q?.recompensa?.qtd ?? 1)}"></label>
+        <label style="margin:0">Créditos <input id="qu-cred" type="text" inputmode="numeric" placeholder="0" value="${esc(q?.recompensa?.creditos || "")}"></label>
+      </div>
+      <label>Recompensa: documento <select id="qu-doc"><option value="">Nenhum</option>${docs.map(d => `<option value="${esc(d.id)}" ${sel(d.id, q?.recompensa?.doc?.id)}>${esc(d.nome)}</option>`).join("")}</select></label>`,
+    lerCampos: caixa => {
+      const nome = valorDe(caixa, "#qu-nome").trim();
+      if (!nome) return "Dê um nome à quest.";
+      const n = (estado.npcs ?? []).find(x => x.id === valorDe(caixa, "#qu-npc"));
+      const [g, ...r] = valorDe(caixa, "#qu-item").split(":"), itemId = r.join(":");
+      const it = g ? (estado[g] ?? []).find(x => x.id === itemId) : null;
+      const qtd = parseInt(valorDe(caixa, "#qu-qtd"), 10), cred = parseInt(valorDe(caixa, "#qu-cred"), 10) || 0;
+      if (it && !(qtd > 0)) return "Quantidade inválida.";
+      if (cred < 0) return "Créditos inválidos.";
+      const d = docs.find(x => x.id === valorDe(caixa, "#qu-doc"));
+      return {
+        nome, descricao: valorDe(caixa, "#qu-desc").trim(), npc: n ? { id: n.id, nome: n.nome } : null,
+        etapas: valorDe(caixa, "#qu-etapas").split("\n").map(l => l.trim()).filter(Boolean).slice(0, 12),
+        recompensa: { item: it ? { gaveta: g, itemId, nome: it.nome } : null, qtd: it ? qtd : null, creditos: cred, doc: d ? { id: d.id, nome: d.nome } : null }
+      };
+    }
+  });
+}
+// Cópia para a mesa: a recompensa já vai pronta (os jogadores não têm o acervo)
+function copiaQuestMesa(q) {
+  const r = q.recompensa ?? {};
+  const it = r.item ? (estado[r.item.gaveta] ?? []).find(x => x.id === r.item.itemId) : null;
+  const d = r.doc ? (estado.documentosAcervo ?? []).find(x => x.id === r.doc.id) : null;
+  return {
+    questId: q.id, nome: q.nome, descricao: q.descricao ?? "", foto: q.foto ?? null, npcNome: q.npc?.nome ?? "",
+    etapas: (q.etapas ?? []).map(texto => ({ texto, feita: false })), status: "ativa", liberadaEm: Date.now(),
+    recompensa: {
+      item: it ? limpar({ id: it.id, ...copiaParaMochila(r.item.gaveta, it) }) : null, qtd: r.qtd ?? 1, creditos: r.creditos ?? 0,
+      doc: d ? { docId: d.id, dados: limpar({ nome: d.nome, foto: d.foto, pasta: d.pasta }) } : null
+    }
+  };
+}
+function modalLiberarQuest(q) {
+  const ativa = (estado.questsMesa ?? []).find(x => x.questId === q.id && x.status === "ativa");
+  abrirModal(`
+    <h3>${ic("quest")} ${esc(q.nome)}</h3>
+    <div style="color:var(--mutado)">${esc(textoQuest(q))}</div>
+    ${q.descricao ? `<p style="white-space:pre-wrap">${esc(q.descricao)}</p>` : ""}
+    ${!estado.jogadores.length ? `<p class="vazio">Nenhum jogador na mesa.</p>` : `
+      <h2>Liberar para</h2>
+      ${estado.jogadores.map(j => `<label class="check"><input type="checkbox" data-lib="${esc(j.id)}" ${ativa?.para?.[j.id] ? "checked disabled" : ""}> ${esc(j.nome)}${ativa?.para?.[j.id] ? ` <span style="color:var(--mutado)">(já tem)</span>` : ""}</label>`).join("")}
+      <button id="lq-todos" style="width:100%">Marcar todos</button>`}
+    <div class="acoes">
+      ${estado.jogadores.length ? `<button id="lq-liberar" class="primario">Liberar</button>` : ""}
+      <button id="lq-editar">Editar</button>
+      <button id="lq-fechar">Fechar</button>
+    </div>`, cx => {
+    $("#lq-fechar", cx).addEventListener("click", fecharModal);
+    $("#lq-editar", cx).addEventListener("click", () => modalQuest(q));
+    $("#lq-todos", cx)?.addEventListener("click", () => cx.querySelectorAll("[data-lib]:not(:disabled)").forEach(c => c.checked = true));
+    $("#lq-liberar", cx)?.addEventListener("click", async e => {
+      const ids = [...cx.querySelectorAll("[data-lib]:checked:not(:disabled)")].map(c => c.dataset.lib);
+      if (!ids.length) return toast("Marque pelo menos um jogador.");
+      e.currentTarget.disabled = true;
+      try {
+        if (ativa) await banco.atualizarQuest(estado.mesaId, ativa.id, Object.fromEntries(ids.map(j => ["para." + j, true])));
+        else await banco.liberarQuest(estado.mesaId, { ...copiaQuestMesa(q), para: Object.fromEntries(ids.map(j => [j, true])) });
+        fecharModal();
+        toast("Quest liberada: " + q.nome);
+      } catch (erro) { console.error(erro); toast("Não deu para liberar. Veja sua conexão."); }
+    });
+  });
+}
+const htmlEtapas = (q, mestre) => (q.etapas ?? []).map((e, i) => `
+  <div class="etapa ${e.feita ? "feita" : ""}" ${mestre ? `data-etapa="${i}" style="cursor:pointer"` : ""}><span class="marca">${e.feita ? ic("check", 14) : ""}</span><span>${esc(e.texto)}</span></div>`).join("");
+// Card do mestre na aba Mesa: quests em andamento
+function renderQuestsMestre() {
+  const caixa = $("#m-quests");
+  if (!caixa) return;
+  const ativas = (estado.questsMesa ?? []).filter(q => q.status === "ativa");
+  if (!ativas.length) { caixa.innerHTML = ""; return; }
+  const nomeJ = id => estado.jogadores.find(j => j.id === id)?.nome ?? "?";
+  caixa.innerHTML = `
+    <div class="card" style="margin-top:12px">
+      <div class="titulo-card"><span>${ic("quest")} Quests em andamento</span></div>
+      ${ativas.map(q => `
+        <div class="mini" style="flex-direction:column; align-items:stretch" data-quest="${esc(q.id)}">
+          <div><b>${esc(q.nome)}</b> <span style="color:var(--mutado)">· ${Object.keys(q.para ?? {}).map(nomeJ).map(esc).join(", ")}</span></div>
+          ${htmlEtapas(q, true)}
+          <div style="display:flex; gap:6px; margin-top:4px"><button data-q-concluir class="primario pequeno" style="flex:1">Concluída</button><button data-q-falhou class="perigo" style="flex:1">Falhou</button></div>
+        </div>`).join("")}
+    </div>`;
+  caixa.querySelectorAll("[data-quest]").forEach(el => {
+    const q = ativas.find(x => x.id === el.dataset.quest);
+    el.querySelectorAll("[data-etapa]").forEach(d => d.addEventListener("click", () => {
+      const etapas = q.etapas.map((e, i) => i === Number(d.dataset.etapa) ? { ...e, feita: !e.feita } : e);
+      banco.atualizarQuest(estado.mesaId, q.id, { etapas });
+    }));
+    $("[data-q-falhou]", el).addEventListener("click", e => {
+      const b = e.currentTarget;
+      if (!b.dataset.confirmado) { b.dataset.confirmado = "1"; b.textContent = "Falhou mesmo?"; return; }
+      banco.atualizarQuest(estado.mesaId, q.id, { status: "falhou", fimEm: Date.now() });
+      toast("Quest falhou: " + q.nome);
+    });
+    $("[data-q-concluir]", el).addEventListener("click", () => modalConcluirQuest(q));
+  });
+}
+// Concluir: a recompensa vai para cada um que o mestre marcar
+function modalConcluirQuest(q) {
+  const quem = Object.keys(q.para ?? {}).filter(id => estado.jogadores.some(j => j.id === id));
+  const r = q.recompensa ?? {};
+  abrirModal(`
+    <h3>${ic("quest")} Concluir: ${esc(q.nome)}</h3>
+    <p>${textoRecompensa({ recompensa: { item: r.item, qtd: r.qtd, creditos: r.creditos, doc: r.doc?.dados } }) ? "Recompensa: " + esc(textoRecompensa({ recompensa: { item: r.item, qtd: r.qtd, creditos: r.creditos, doc: r.doc?.dados } }).replace(/^dá /, "")) + ", para cada um marcado." : "Sem recompensa (você narra)."}</p>
+    ${quem.map(id => `<label class="check"><input type="checkbox" data-rec="${esc(id)}" checked> ${esc(estado.jogadores.find(j => j.id === id).nome)}</label>`).join("")}
+    <div class="acoes" style="grid-template-columns:1fr 1fr"><button id="cq-voltar">Voltar</button><button id="cq-ok" class="primario">Concluir</button></div>`, cx => {
+    $("#cq-voltar", cx).addEventListener("click", fecharModal);
+    $("#cq-ok", cx).addEventListener("click", async e => {
+      e.currentTarget.disabled = true;
+      const m = estado.mesaId, alvos = [...cx.querySelectorAll("[data-rec]:checked")].map(c => c.dataset.rec);
+      try {
+        for (const j of alvos) {
+          if (r.item) await banco.enviarItem(m, j, r.item, r.qtd ?? 1);
+          if (r.creditos > 0) await banco.moverCreditos(m, j, r.creditos, "Quest: " + q.nome, "mestre");
+          if (r.doc) await banco.enviarDocumento(m, j, r.doc.docId, r.doc.dados);
+        }
+        await banco.atualizarQuest(m, q.id, { status: "concluida", fimEm: Date.now(), recompensados: Object.fromEntries(alvos.map(j => [j, true])) });
+        fecharModal();
+        toast("Quest concluída: " + q.nome);
+      } catch (erro) { console.error(erro); toast("Não deu para concluir. Veja sua conexão."); }
+    });
+  });
+}
+// Jogador: seção Quests dentro de Arquivos
+function renderQuestsJogador() {
+  const caixa = $("#j-quests");
+  if (!caixa) return;
+  const l = estado.minhasQuests ?? [];
+  if (!l.length) { caixa.innerHTML = ""; return; }
+  const ativas = l.filter(q => q.status === "ativa"), fim = l.filter(q => q.status !== "ativa").sort((a, b) => (b.fimEm ?? 0) - (a.fimEm ?? 0));
+  const linha = q => {
+    const n = (q.etapas ?? []).length, f = (q.etapas ?? []).filter(e => e.feita).length;
+    return `<div class="monstro" data-ver-quest="${esc(q.id)}">
+      ${htmlFoto(q.foto, "foto", "quest")}
+      <div class="meio"><div class="nome">${esc(q.nome)}</div>
+        <div class="det">${q.status === "ativa" ? (n ? f + " de " + n + " etapas" : "Em andamento") : `<span class="st-quest ${q.status}">${q.status === "concluida" ? "Concluída" : "Falhou"}</span>`}${q.npcNome ? " · " + esc(q.npcNome) : ""}</div></div>
+    </div>`;
+  };
+  caixa.innerHTML = `
+    <h2 style="margin-top:4px">${ic("quest")} Quests</h2>
+    <div class="lista">${ativas.map(linha).join("") || `<p class="vazio">Nenhuma quest em andamento.</p>`}</div>
+    ${fim.length ? `<h3 style="font-size:1rem; color:var(--mutado); margin-top:10px">Histórico</h3><div class="lista">${fim.map(linha).join("")}</div>` : ""}
+    <h2>${ic("doc")} Documentos</h2>`;
+  caixa.querySelectorAll("[data-ver-quest]").forEach(el => el.addEventListener("click", () => {
+    const q = l.find(x => x.id === el.dataset.verQuest);
+    if (!q) return;
+    abrirModal(`
+      <h3>${ic("quest")} ${esc(q.nome)}</h3>
+      ${q.status !== "ativa" ? `<div class="st-quest ${q.status}">${q.status === "concluida" ? "Concluída" : "Falhou"}</div>` : ""}
+      ${q.npcNome ? `<div style="color:var(--mutado)">Quem pediu: ${esc(q.npcNome)}</div>` : ""}
+      ${q.foto ? `<img class="foto-grande" src="${q.foto}" alt="">` : ""}
+      ${q.descricao ? `<p style="white-space:pre-wrap">${esc(q.descricao)}</p>` : ""}
+      ${(q.etapas ?? []).length ? `<h2>Etapas</h2>${htmlEtapas(q, false)}` : ""}
+      ${textoRecompensa({ recompensa: { ...q.recompensa, doc: q.recompensa?.doc?.dados } }) ? `<p class="vazio">Recompensa: ${esc(textoRecompensa({ recompensa: { ...q.recompensa, doc: q.recompensa?.doc?.dados } }).replace(/^dá /, ""))}</p>` : ""}
+      <div class="acoes"><button id="vq-fechar">Fechar</button></div>`, cx => $("#vq-fechar", cx).addEventListener("click", fecharModal));
+  }));
+}
+
+// =====================================================================
+// ACAMPAMENTO
+// ---------------------------------------------------------------------
+// O mestre monta quando o grupo está seguro (não dá durante combate; se
+// começar um combate, o acampamento acaba). Lá dentro: descanso curto
+// (cada um gasta Dados de Vida e digita quanto curou), descanso longo
+// (gasta 1 ração do grupo: vida cheia e metade dos Dados de Vida), baú de
+// cada jogador (não pesa) e troca de itens entre jogadores.
+// =====================================================================
+function renderAcampamentoMestre() {
+  const caixa = $("#m-acampamento");
+  if (!caixa || estado.papel !== "mestre") return;
+  const a = estado.acampamento;
+  if (!a) {
+    caixa.innerHTML = estado.combate ? "" : `<button id="ac-montar" style="margin-top:12px; width:100%">${ic("fogueira")} Montar acampamento</button>`;
+    $("#ac-montar", caixa)?.addEventListener("click", () => banco.abrirAcampamento(estado.mesaId, { aberto: true, em: Date.now(), descanso: null }));
+    return;
+  }
+  const d = a.descanso;
+  caixa.innerHTML = `
+    <div class="card acamp" style="margin-top:12px">
+      <div class="titulo-card"><span>${ic("fogueira")} Acampamento</span><span class="rotulo-mut">seguro</span></div>
+      ${d ? `<div class="vazio" style="padding:4px 0 6px">Descanso curto em andamento:</div>
+        ${estado.jogadores.map(j => { const f = d.feitos?.[j.id];
+          return `<div class="mini"><span>${esc(j.nome)}</span><span style="color:var(--mutado)">${f ? `gastou ${f.dados} ${f.dados === 1 ? "dado" : "dados"} · +${f.cura} PV` : "esperando"}</span></div>`; }).join("")}
+        <button id="ac-fim-curto" style="width:100%; margin-top:8px">Terminar descanso curto</button>`
+      : `<div class="acoes" style="grid-template-columns:1fr 1fr; margin-top:6px">
+          <button id="ac-curto">Descanso curto</button><button id="ac-longo" class="primario">Descanso longo</button></div>`}
+      ${a.ultimoLongo ? `<div class="rotulo-mut" style="text-transform:none; letter-spacing:.2px; margin-top:8px">Último descanso longo: ração de ${esc(a.ultimoLongo.de)} (${esc(a.ultimoLongo.racao)})</div>` : ""}
+      <button id="ac-encerrar" class="perigo" style="width:100%; margin-top:8px">Encerrar acampamento</button>
+    </div>`;
+  $("#ac-curto", caixa)?.addEventListener("click", () => banco.atualizarAcampamento(estado.mesaId, { descanso: { tipo: "curto", id: Date.now(), feitos: {} } }));
+  $("#ac-fim-curto", caixa)?.addEventListener("click", () => banco.atualizarAcampamento(estado.mesaId, { descanso: null }));
+  $("#ac-longo", caixa)?.addEventListener("click", modalDescansoLongo);
+  $("#ac-encerrar", caixa).addEventListener("click", e => {
+    const b = e.currentTarget;
+    if (!b.dataset.confirmado) { b.dataset.confirmado = "1"; b.textContent = "Encerrar mesmo?"; return; }
+    banco.encerrarAcampamento(estado.mesaId);
+  });
+}
+
+// Descanso longo: precisa de 1 ração do grupo; o mestre escolhe de qual mochila sai
+async function modalDescansoLongo() {
+  const m = estado.mesaId;
+  const donos = [];
+  for (const j of estado.jogadores)
+    for (const e of await banco.lerInventario(m, j.id))
+      if (e.racao && e.qtd > 0) donos.push({ j, e });
+  abrirModal(`
+    <h3>${ic("fogueira")} Descanso longo</h3>
+    <p>Todo mundo volta com a vida cheia e recupera metade dos Dados de Vida. Gasta <b>1 ração</b> do grupo.</p>
+    ${donos.length ? `<label>Sai da mochila de <select id="dl-de">${donos.map((x, i) => `<option value="${i}">${esc(x.j.nome)}: ${esc(x.e.nome)} (${x.e.qtd})</option>`).join("")}</select></label>`
+      : `<div class="pz-trancado">${ic("cadeado")} Ninguém tem ração. Sem ração, só descanso curto.</div>`}
+    <div class="acoes">
+      ${donos.length ? `<button id="dl-ok" class="primario">Descansar</button>` : ""}
+      <button id="dl-fechar">Fechar</button>
+    </div>`, cx => {
+    $("#dl-fechar", cx).addEventListener("click", fecharModal);
+    $("#dl-ok", cx)?.addEventListener("click", async e => {
+      const b = e.currentTarget, x = donos[Number($("#dl-de", cx).value)];
+      b.disabled = true;
+      try {
+        await banco.alterarQtd(m, x.j.id, x.e.itemId, -1, x.e.qtd);
+        for (const j of estado.jogadores) {
+          if (j.pvMax && (j.pv ?? 0) < j.pvMax) await banco.alterarPvJogador(m, j.id, j.pvMax - (j.pv ?? 0));
+          const campos = descansoLongoDe(j);
+          if (Object.keys(campos).length) await banco.atualizarJogador(m, j.id, campos);
+        }
+        await banco.atualizarAcampamento(m, { descanso: null, ultimoLongo: { em: Date.now(), de: x.j.nome, racao: x.e.nome } });
+        fecharModal();
+        toast("Descanso longo feito. Ração de " + x.j.nome);
+      } catch (erro) {
+        console.error(erro);
+        b.disabled = false;
+        toast("Não deu para concluir. Veja sua conexão.");
+      }
+    });
+  });
+}
+// O que o descanso longo muda no jogador (Dados de Vida; os contadores de estado entram aqui também)
+function descansoLongoDe(j) {
+  const campos = {};
+  if (j.dvMax) campos.dv = Math.min(j.dvMax, (j.dv ?? j.dvMax) + Math.max(1, Math.floor(j.dvMax / 2)));
+  for (const [id, e] of Object.entries(j.estados ?? {}))
+    if (e.tira > 0 && e.nivel > 0) campos["estados." + id + ".nivel"] = Math.max(0, e.nivel - e.tira);
+  return campos;
+}
+
+// Jogador: cartão do acampamento (aparece em qualquer aba)
+function renderAcampamentoJogador() {
+  const caixa = $("#j-acampamento");
+  if (!caixa) return;
+  const a = estado.acampamento;
+  if (!a) { caixa.innerHTML = ""; return; }
+  const curto = a.descanso?.tipo === "curto" && !a.descanso.feitos?.[estado.jogadorId];
+  caixa.innerHTML = `
+    <div class="card acamp" style="margin-top:10px">
+      <div class="titulo-card"><span>${ic("fogueira")} Acampamento</span><span class="rotulo-mut">seguro</span></div>
+      ${curto ? `<div class="aviso" style="margin:4px 0 8px">Descanso curto: gaste seus Dados de Vida.</div>` : ""}
+      <button id="ja-abrir" class="primario" style="width:100%">${ic("bau")} Abrir acampamento</button>
+    </div>`;
+  $("#ja-abrir", caixa).addEventListener("click", abrirAcampamentoJogador);
+}
+
+function abrirAcampamentoJogador() {
+  const a = estado.acampamento;
+  if (!a) return;
+  const m = estado.mesaId, eu = estado.jogadorId, me = euMesmo();
+  const curto = a.descanso?.tipo === "curto" ? a.descanso : null, feito = curto?.feitos?.[eu];
+  const dv = me?.dvMax ? (me.dv ?? me.dvMax) : 0;
+  const outros = estado.jogadores.filter(j => j.id !== eu);
+  const linha = (e, bts) => `<div class="mini"><span>${e.qtd}× ${esc(e.nome)}${e.equipado ? ` <span style="color:var(--mutado)">(equipado)</span>` : ""}</span><span style="display:flex; gap:6px">${bts}</span></div>`;
+  abrirModal(`
+    <h3>${ic("fogueira")} Acampamento</h3>
+    ${curto ? `<div class="card" style="margin-top:8px">
+      <div class="titulo-card"><span>Descanso curto</span></div>
+      ${feito ? `<p class="vazio" style="padding:0">Feito: ${feito.dados} ${feito.dados === 1 ? "dado" : "dados"}, +${feito.cura} PV.</p>`
+        : !me?.dvMax ? `<p class="vazio" style="padding:0">Coloque seus Dados de Vida (o seu nível) no cartão de Sinais vitais.</p>`
+        : `<p style="margin-top:0">Você tem <b>${dv} de ${me.dvMax}</b> Dados de Vida. Role na mesa (cada dado + seu modificador de CON) e digite o total.</p>
+          <div class="grade-2">
+            <label style="margin:0">Dados gastos <select id="dc-n">${Array.from({ length: dv + 1 }, (_, i) => `<option ${i === Math.min(1, dv) ? "selected" : ""}>${i}</option>`).join("")}</select></label>
+            <label style="margin:0">Quanto curou <input id="dc-cura" type="text" inputmode="numeric" placeholder="0"></label>
+          </div>
+          <button id="dc-ok" class="primario" style="width:100%; margin-top:8px">Confirmar</button>`}
+    </div>` : ""}
+    <h2>${ic("mochila")} Mochila</h2>
+    ${estado.inventario.length ? estado.inventario.map(e => linha(e,
+      `<button data-guardar="${esc(e.itemId)}" ${e.equipado ? "disabled" : ""}>Guardar</button>${outros.length ? `<button data-dar="${esc(e.itemId)}">Dar</button>` : ""}`)).join("")
+      : `<p class="vazio">Mochila vazia.</p>`}
+    ${estado.inventario.some(e => e.equipado) ? `<p class="vazio" style="padding:4px 0">Para guardar um item equipado, desequipe antes.</p>` : ""}
+    <h2>${ic("bau")} Baú <span style="color:var(--mutado); font-size:.9rem">(não pesa)</span></h2>
+    ${estado.bau.length ? estado.bau.map(e => linha(e, `<button data-pegar="${esc(e.itemId)}">Pegar</button>`)).join("") : `<p class="vazio">O baú está vazio.</p>`}
+    <div class="acoes"><button id="ja-fechar">Fechar</button></div>`, cx => {
+    $("#ja-fechar", cx).addEventListener("click", () => { estado.acampAberto = false; fecharModal(); });
+    $("#dc-ok", cx)?.addEventListener("click", async e => {
+      const n = Number($("#dc-n", cx).value), cura = parseInt($("#dc-cura", cx).value, 10) || 0;
+      if (cura < 0) return toast("Cura inválida.");
+      if (n === 0 && cura > 0) return toast("Para curar, gaste pelo menos 1 dado.");
+      e.currentTarget.disabled = true;
+      const ganho = me.pvMax ? Math.max(0, Math.min(cura, me.pvMax - (me.pv ?? 0))) : 0;
+      try {
+        if (ganho) await banco.alterarPvJogador(m, eu, ganho);
+        await banco.atualizarJogador(m, eu, { dv: dv - n });
+        await banco.atualizarAcampamento(m, { ["descanso.feitos." + eu]: { dados: n, cura: ganho } });
+        toast("Descanso curto: +" + ganho + " PV");
+      } catch (erro) { console.error(erro); toast("Não deu para salvar. Veja sua conexão."); }
+    });
+    const mover = (de, para, lista, id) => {
+      const e = lista.find(x => x.itemId === id);
+      if (!e) return;
+      const { itemId, qtd, equipado, ...dados } = e;
+      return banco.transferirItem(m, de, para, itemId, dados, qtd, qtd);
+    };
+    cx.querySelectorAll("[data-guardar]").forEach(b => b.addEventListener("click", () => mover([eu, "inventario"], [eu, "bau"], estado.inventario, b.dataset.guardar)));
+    cx.querySelectorAll("[data-pegar]").forEach(b => b.addEventListener("click", () => mover([eu, "bau"], [eu, "inventario"], estado.bau, b.dataset.pegar)));
+    cx.querySelectorAll("[data-dar]").forEach(b => b.addEventListener("click", () => modalDarItem(b.dataset.dar)));
+  });
+  estado.acampAberto = true;
+}
+// Redesenha o acampamento aberto quando algo muda (menos enquanto a pessoa digita)
+function reabrirAcampamento() {
+  if (!estado.acampAberto || !estado.acampamento) return;
+  if (document.activeElement?.matches?.("#modal-caixa input, #modal-caixa select")) return;
+  abrirAcampamentoJogador();
+}
+
+// Dar um item para outro jogador (só no acampamento)
+function modalDarItem(itemId) {
+  const e = estado.inventario.find(x => x.itemId === itemId);
+  if (!e) return;
+  const outros = estado.jogadores.filter(j => j.id !== estado.jogadorId);
+  abrirModal(`
+    <h3>Dar ${esc(e.nome)}</h3>
+    <label>Para <select id="di-para">${outros.map(j => `<option value="${esc(j.id)}">${esc(j.nome)}</option>`).join("")}</select></label>
+    <label>Quantidade (tem ${e.qtd}) <input id="di-qtd" type="text" inputmode="numeric" value="${e.qtd > 1 ? 1 : e.qtd}"></label>
+    ${e.equipado ? `<p class="vazio" style="padding:0">Está equipado: vai desequipado.</p>` : ""}
+    <div class="acoes" style="grid-template-columns:1fr 1fr"><button id="di-voltar">Voltar</button><button id="di-ok" class="primario">Dar</button></div>`, cx => {
+    $("#di-voltar", cx).addEventListener("click", abrirAcampamentoJogador);
+    $("#di-ok", cx).addEventListener("click", async ev => {
+      const q = parseInt($("#di-qtd", cx).value, 10), para = $("#di-para", cx).value;
+      if (!(q > 0 && q <= e.qtd)) return toast("Quantidade inválida.");
+      const nome = estado.jogadores.find(j => j.id === para)?.nome ?? "";
+      // Ferramenta: só 1 de cada por jogador
+      if (e.ferramenta && (q > 1 || (await banco.lerInventario(estado.mesaId, para)).some(x => x.itemId === e.itemId && x.qtd > 0)))
+        return toast(nome + " já tem " + e.nome + " (só 1 por pessoa).");
+      ev.currentTarget.disabled = true;
+      const { itemId: id, qtd, equipado, ...dados } = e;
+      try {
+        await banco.transferirItem(estado.mesaId, [estado.jogadorId, "inventario"], [para, "inventario"], id, dados, q, qtd);
+        toast("Você deu " + textoQtd(e.nome, q) + " para " + nome);
+        abrirAcampamentoJogador();
+      } catch (erro) { console.error(erro); ev.currentTarget.disabled = false; toast("Não deu para dar. Veja sua conexão."); }
+    });
+  });
 }
 
 // Crafting: só aparecem as receitas que a mochila já permite (e as que estão esperando o mestre)
@@ -3824,13 +4655,36 @@ function mostrarNpc(n, apresentacao) {
 // Resolvido por um, vale para todos; a recompensa sai sozinha.
 // Cada jogador tem no máximo um puzzle pendente por vez.
 // =====================================================================
-const TIPOS_PUZZLE = { terminal: "Terminal", lapis: "Página do lápis", porta: "Porta, baú ou fechadura" };
-const ICONE_PUZZLE = { terminal: "terminal", lapis: "nota", porta: "porta" };
+const TIPOS_PUZZLE = { terminal: "Terminal", lapis: "Página do lápis", porta: "Porta, baú ou fechadura", cifra: "Cifra de Ninguém" };
+const ICONE_PUZZLE = { terminal: "terminal", lapis: "nota", porta: "porta", cifra: "olho" };
+// Cifra de Ninguém: disco de A a Z com o anel de dentro ao contrário.
+// Letra cifrada = (chave - letra) mod 26; decifrar é o mesmo gesto.
+// Espaços e sinais não gastam letra da chave.
+const AZ = "ABCDEFGHIJKLMNOPQRSTUVWXYZ", mod26 = n => (n % 26 + 26) % 26;
+const semAcento = s => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+const soLetras = s => semAcento(s).replace(/[^A-Z]/g, "");
+const TIPOS_CHAVE = { letra: "Ponto cheio: só a primeira letra da resposta", palavra: "Anel vazio: a resposta inteira, uma letra por vez",
+  hino: "Pauta: a palavra vem das notas (só letras de A a G)" };
+const chaveCifra = (tipo, chave) => { const k = soLetras(chave); return tipo === "letra" ? k.slice(0, 1) : k; };
+function cifrar(tipo, chave, msg) {
+  const k = chaveCifra(tipo, chave);
+  let i = 0;
+  if (!k) return [];
+  return [...semAcento(msg)].map(p => {
+    const n = AZ.indexOf(p);
+    if (n < 0) return { p, q: p };
+    const l = k[i++ % k.length];
+    return { p, l, q: AZ[mod26(AZ.indexOf(l) - n)] };
+  });
+}
+// Teclado de letras (terminal com senha e resposta da cifra)
+const teclasLetras = () => [...AZ].map(l => `<button data-tecla="${l}">${l}</button>`).join("")
+  + `<button data-tecla="apagar" aria-label="Apagar" class="largo">${ic("voltar")}</button><button data-tecla="ok" class="primario largo">OK</button>`;
 const hashCodigo = async c => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("rpg-puzzle:" + c)))]
   .map(b => b.toString(16).padStart(2, "0")).join("");
 const itensDoAcervo = () => [...(estado.armas ?? []).map(x => ["armas", x]), ...(estado.equipamentos ?? []).map(x => ["equipamentos", x])];
-const textoPuzzle = p => [TIPOS_PUZZLE[p.tipo], p.tipo === "terminal" && p.codigo ? p.codigo.length + " dígitos" : "",
-  p.exige ? "precisa de " + p.exige.nome : "", p.recompensa ? "dá " + textoQtd(p.recompensa.nome, p.recompensa.qtd ?? 1) : ""].filter(Boolean).join(" · ");
+const textoPuzzle = p => [TIPOS_PUZZLE[p.tipo], p.tipo === "terminal" && p.codigo ? p.codigo.length + (p.letras ? " letras" : " dígitos") : "",
+  p.exige ? "precisa de " + p.exige.nome : "", p.disco ? "decifra com " + p.disco.nome : "", p.recompensa ? "dá " + textoQtd(p.recompensa.nome, p.recompensa.qtd ?? 1) : ""].filter(Boolean).join(" · ");
 // Pendente para o jogador j: liberado para ele, sem desistência, ainda não resolvido
 const pendentePara = (pz, j) => pz.status === "pendente" && pz.para?.[j] && !pz.desistiu?.[j];
 
@@ -3840,6 +4694,7 @@ function modalPuzzle(pz) {
   const sel = (v, atual) => v === atual ? "selected" : "";
   const atualExige = pz?.exige ? pz.exige.gaveta + ":" + pz.exige.itemId : "";
   const atualRec = pz?.recompensa ? pz.recompensa.gaveta + ":" + pz.recompensa.itemId : "";
+  const atualDisco = pz?.disco ? pz.disco.gaveta + ":" + pz.disco.itemId : "";
   const opcoesItens = atual => itens.map(([g, x]) => `<option value="${g}:${esc(x.id)}" ${sel(g + ":" + x.id, atual)}>${esc(x.nome)}</option>`).join("");
   modalFicha({
     titulo: pz ? "Editar puzzle" : "Novo puzzle",
@@ -3850,7 +4705,18 @@ function modalPuzzle(pz) {
       <label>Nome <input id="pz-nome" maxlength="40" placeholder="ex.: Terminal da sala 3" value="${esc(pz?.nome ?? "")}"></label>
       <label>Tipo <select id="pz-tipo">${Object.entries(TIPOS_PUZZLE).map(([v, t]) => `<option value="${v}" ${sel(v, pz?.tipo ?? "terminal")}>${t}</option>`).join("")}</select></label>
       <div data-so="terminal">
-        <label>Código (só números) <input id="pz-codigo" type="text" inputmode="numeric" maxlength="8" placeholder="vazio = abre só com o item" value="${esc(pz?.codigo ?? "")}"></label>
+        <label>Código em <select id="pz-tipo-cod"><option value="num">números (até 8)</option><option value="letras" ${pz?.letras ? "selected" : ""}>letras (até 12)</option></select></label>
+        <label>Código <input id="pz-codigo" type="text" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="vazio = abre só com o item" value="${esc(pz?.codigo ?? "")}"></label>
+      </div>
+      <div data-so="cifra">
+        <label>Tipo de chave <select id="pz-cf-tipo">${Object.entries(TIPOS_CHAVE).map(([v, t]) => `<option value="${v}" ${sel(v, pz?.cifraTipo ?? "letra")}>${t}</option>`).join("")}</select></label>
+        <label>Resposta da charada (é a chave) <input id="pz-cf-chave" maxlength="14" autocomplete="off" value="${esc(pz?.chave ?? "")}"></label>
+        <label>Charada vista na luneta <textarea id="pz-cf-charada" maxlength="150">${esc(pz?.charada ?? "")}</textarea></label>
+        <label>Mensagem secreta (até 48 caracteres) <input id="pz-cf-msg" maxlength="48" autocomplete="off" value="${esc(pz?.mensagem ?? "")}"></label>
+        <div class="mini" style="flex-wrap:wrap"><span class="rotulo-mut">Texto cifrado (vai pintado no muro)</span><b class="cf-cifrado" id="pz-cf-out" style="width:100%"></b></div>
+        <p class="vazio" id="pz-cf-erro" style="color:var(--perigo-texto); padding:0"></p>
+        <label>Disco (item para decifrar) <select id="pz-disco"><option value="">Nenhum</option>${opcoesItens(atualDisco)}</select></label>
+        <p class="vazio">Em "Item exigido", escolha a Luneta. Os dois precisam estar equipados se forem ferramentas. Quem acertar a mensagem decifrada manda ela para os Documentos de todos.</p>
       </div>
       <div data-so="lapis">
         <label>Foto sem solução <input id="pz-antes" type="file" accept="image/*"></label>
@@ -3879,8 +4745,26 @@ function modalPuzzle(pz) {
         const t = $("#pz-tipo", caixa).value;
         caixa.querySelectorAll("[data-so]").forEach(d => d.classList.toggle("oculto", !d.dataset.so.split(" ").includes(t)));
       };
-      $("#pz-tipo", caixa).addEventListener("change", mostrar);
+      $("#pz-tipo", caixa).addEventListener("change", () => {
+        mostrar();
+        if (!pz && $("#pz-tipo", caixa).value === "cifra") $("#pz-gasta", caixa).checked = false;   // a luneta não acaba
+      });
       mostrar();
+      const tipoCod = () => {
+        const l = $("#pz-tipo-cod", caixa).value === "letras", c = $("#pz-codigo", caixa);
+        c.inputMode = l ? "text" : "numeric";
+        c.maxLength = l ? 12 : 8;
+      };
+      $("#pz-tipo-cod", caixa).addEventListener("change", tipoCod);
+      tipoCod();
+      const previa = () => {
+        const t = $("#pz-cf-tipo", caixa).value, k = chaveCifra(t, $("#pz-cf-chave", caixa).value);
+        $("#pz-cf-erro", caixa).textContent = !k ? "Escreva a resposta da charada (é a chave)."
+          : t === "hino" && /[^A-G]/.test(k) ? "Na pauta, a chave só pode ter letras de A a G (ex.: FACE, CEGA, FADA)." : "";
+        $("#pz-cf-out", caixa).textContent = cifrar(t, k, $("#pz-cf-msg", caixa).value).map(x => x.q).join("") || "-";
+      };
+      ["#pz-cf-tipo", "#pz-cf-chave", "#pz-cf-msg"].forEach(s => ["input", "change"].forEach(ev => $(s, caixa).addEventListener(ev, previa)));
+      previa();
       const foto = (inp, prev, guardar) => $(inp, caixa).addEventListener("change", async e => {
         const arq = e.target.files[0];
         if (!arq) return;
@@ -3907,10 +4791,14 @@ function modalPuzzle(pz) {
         const x = listaDe(g).find(i => i.id === id);
         return x ? { gaveta: g, itemId: id, nome: x.nome } : null;
       };
-      const exige = achar(valorDe(caixa, "#pz-exige")), rec = achar(valorDe(caixa, "#pz-rec"));
-      const codigo = valorDe(caixa, "#pz-codigo").trim();
+      const exige = achar(valorDe(caixa, "#pz-exige")), rec = achar(valorDe(caixa, "#pz-rec")), disco = achar(valorDe(caixa, "#pz-disco"));
+      const letras = valorDe(caixa, "#pz-tipo-cod") === "letras", bruto = valorDe(caixa, "#pz-codigo").trim();
+      const codigo = letras ? soLetras(bruto) : bruto;
+      const cfTipo = valorDe(caixa, "#pz-cf-tipo"), cfChave = valorDe(caixa, "#pz-cf-chave").trim();
+      const cfCharada = valorDe(caixa, "#pz-cf-charada").trim(), cfMsg = valorDe(caixa, "#pz-cf-msg").trim();
       if (tipo === "terminal") {
-        if (codigo && !/^\d{1,8}$/.test(codigo)) return "O código precisa ter só números (até 8).";
+        if (letras && bruto && (semAcento(bruto).replace(/\s/g, "") !== codigo || codigo.length > 12)) return "A senha precisa ter só letras (até 12).";
+        if (!letras && codigo && !/^\d{1,8}$/.test(codigo)) return "O código precisa ter só números (até 8).";
         if (!codigo && !exige) return "O terminal precisa de um código, de um item exigido ou dos dois.";
       }
       if (tipo === "lapis") {
@@ -3918,12 +4806,24 @@ function modalPuzzle(pz) {
         if (!exige) return "Escolha o item exigido (por exemplo, o Lápis).";
       }
       if (tipo === "porta" && !exige) return "Escolha o item que abre (chave, cartão...).";
+      if (tipo === "cifra") {
+        const k = chaveCifra(cfTipo, cfChave);
+        if (!k) return "Escreva a resposta da charada (é a chave).";
+        if (cfTipo === "hino" && /[^A-G]/.test(k)) return "Na pauta, a chave só pode ter letras de A a G.";
+        if (!cfCharada) return "Escreva a charada que a luneta mostra.";
+        if (!soLetras(cfMsg)) return "Escreva a mensagem secreta.";
+        if (!exige) return "Escolha a Luneta em Item exigido.";
+        if (!disco) return "Escolha o Disco (item para decifrar).";
+      }
       const q = parseInt(valorDe(caixa, "#pz-rec-qtd"), 10);
       return {
-        nome, tipo, codigo: tipo === "terminal" ? codigo : "", exige, gasta: $("#pz-gasta", caixa).checked,
+        nome, tipo, codigo: tipo === "terminal" ? codigo : "", letras: tipo === "terminal" && letras, exige, gasta: $("#pz-gasta", caixa).checked,
+        disco: tipo === "cifra" ? disco : null,
+        cifraTipo: tipo === "cifra" ? cfTipo : null, chave: tipo === "cifra" ? cfChave : "",
+        charada: tipo === "cifra" ? cfCharada : "", mensagem: tipo === "cifra" ? cfMsg : "",
         recompensa: rec ? { ...rec, qtd: q > 0 ? q : 1 } : null,
         fotoAntes: tipo === "lapis" ? fotoAntes : null, fotoDepois: tipo === "lapis" ? fotoDepois : null,
-        fotoPz: tipo !== "lapis" ? fotoPz : null, fotoAberto: tipo !== "lapis" ? fotoAberto : null,
+        fotoPz: ["terminal", "porta"].includes(tipo) ? fotoPz : null, fotoAberto: ["terminal", "porta"].includes(tipo) ? fotoAberto : null,
         notas: valorDe(caixa, "#pz-notas").trim()
       };
     }
@@ -3944,8 +4844,19 @@ async function copiaPuzzleMesa(pz) {
     puzzleId: pz.id, nome: pz.nome, tipo: pz.tipo, digitos: pz.codigo?.length ?? 0,
     codigoHash: pz.codigo ? await hashCodigo(pz.codigo) : null,
     exige: pz.exige ?? null, gasta: pz.gasta !== false, fotoAntes: pz.fotoAntes ?? null, fotoDepois: pz.fotoDepois ?? null,
-    fotoPz: pz.fotoPz ?? null, fotoAberto: pz.fotoAberto ?? null,
+    fotoPz: pz.fotoPz ?? null, fotoAberto: pz.fotoAberto ?? null, letras: !!pz.letras, disco: pz.disco ?? null,
+    ...(pz.tipo === "cifra" ? await dadosCifra(pz) : {}),
     recompensa, erros: 0, travado: false, desistiu: {}, status: "pendente", liberadoEm: Date.now()
+  };
+}
+
+// A mesa recebe só o texto cifrado, a charada e a marca; a resposta vai como hash
+async function dadosCifra(pz) {
+  const x = cifrar(pz.cifraTipo, pz.chave, pz.mensagem);
+  return {
+    cifraTipo: pz.cifraTipo, cifrado: x.map(a => a.q).join(""), charada: pz.charada,
+    pauta: pz.cifraTipo === "hino" ? chaveCifra("hino", pz.chave) : "",
+    letrasMsg: soLetras(pz.mensagem).length, respostaHash: await hashCodigo("cifra:" + soLetras(pz.mensagem))
   };
 }
 
@@ -3956,6 +4867,8 @@ function modalLiberarPuzzle(pz) {
     <h3>${ic(ICONE_PUZZLE[pz.tipo])} ${esc(pz.nome)}</h3>
     <div style="color:var(--mutado)">${esc(textoPuzzle(pz))}</div>
     ${temCodigo ? `<div class="mini"><span class="rotulo-mut">Código</span><b style="font-family:ui-monospace,monospace; font-size:1.2rem">${esc(pz.codigo)}</b></div>` : ""}
+    ${pz.tipo === "cifra" ? `<div class="mini"><span class="rotulo-mut">Chave</span><b>${esc(chaveCifra(pz.cifraTipo, pz.chave))}</b></div>
+      <div class="mini" style="flex-wrap:wrap"><span class="rotulo-mut">Mensagem</span><b style="width:100%">${esc(semAcento(pz.mensagem))}</b></div>` : ""}
     ${pz.notas ? `<p style="white-space:pre-wrap">${ic("cadeado")} ${esc(pz.notas)}</p>` : ""}
     ${!estado.jogadores.length ? `<p class="vazio">Nenhum jogador na mesa.</p>` : `
       <h2>Liberar para</h2>
@@ -4053,6 +4966,12 @@ const itemExigido = pz => {
 const htmlPrecisa = pz => naMochila(pz)?.ferramenta
   ? `<div class="pz-trancado">${ic("cadeado")} Equipe: <b>${esc(pz.exige.nome)}</b> (está na sua mochila)</div>`
   : `<div class="pz-trancado">${ic("cadeado")} Você precisa de: <b>${esc(pz.exige.nome)}</b></div>`;
+// Versão genérica (a cifra exige dois itens: luneta e disco)
+const naMochilaItem = req => estado.inventario.find(e => e.qtd > 0 && (e.itemId === req.itemId || e.nome === req.nome));
+const temEquipado = req => { if (!req) return true; const e = naMochilaItem(req); return !!e && (!e.ferramenta || e.equipado); };
+const htmlPrecisaItem = req => naMochilaItem(req)?.ferramenta
+  ? `<div class="pz-trancado">${ic("cadeado")} Equipe: <b>${esc(req.nome)}</b> (está na sua mochila)</div>`
+  : `<div class="pz-trancado">${ic("cadeado")} Você precisa de: <b>${esc(req.nome)}</b></div>`;
 // Foto do puzzle atrás da telinha do terminal, bem escurecida
 const fundoTerminal = (f, escuro = .8) => f
   ? ` style="background-image: linear-gradient(rgba(4,10,4,${escuro}), rgba(4,10,4,${escuro})), url('${f}'); background-size: cover; background-position: center"` : "";
@@ -4068,7 +4987,7 @@ function ligarBotoesPuzzle(cx, pz) {
   });
 }
 // Fim do puzzle: marca resolvido, gasta o item e entrega a recompensa
-async function resolverPuzzle(pz) {
+async function resolverPuzzle(pz, extra) {
   const m = estado.mesaId, eu = estado.jogadorId;
   const atual = (estado.meusPuzzles ?? []).find(x => x.id === pz.id) ?? pz;
   await banco.atualizarPuzzle(m, pz.id, { status: "resolvido", resolvidoPor: estado.jogadorNome });
@@ -4078,12 +4997,15 @@ async function resolverPuzzle(pz) {
   const alvos = Object.keys(atual.para ?? {}).filter(j => !atual.desistiu?.[j] && (j === eu || estado.jogadores.some(x => x.id === j)));
   if (pz.tipo === "lapis")
     for (const j of alvos) await banco.enviarDocumento(m, j, "pz_" + pz.id, { nome: pz.nome, foto: pz.fotoDepois, pasta: "Puzzles" });
+  if (pz.tipo === "cifra" && extra?.foto)
+    for (const j of alvos) await banco.enviarDocumento(m, j, "pz_" + pz.id, { nome: pz.nome, foto: extra.foto, pasta: "Puzzles" });
   const r = pz.recompensa;
   if (r?.tipo === "doc") for (const j of alvos) await banco.enviarDocumento(m, j, r.docId, r.dados);
   if (r?.tipo === "item") await banco.enviarItem(m, eu, r.item, r.qtd);
 }
 
 function abrirPuzzle(pz) {
+  if (pz.tipo === "cifra") return abrirCifra(pz);
   if (pz.tipo === "lapis") return abrirLapis(pz);
   if (pz.tipo === "terminal" && pz.codigoHash) return abrirTerminal(pz);
   return abrirFechadura(pz);   // porta, ou terminal que abre só com o item
@@ -4124,15 +5046,17 @@ function abrirFechadura(pz) {
 
 function abrirTerminal(pz) {
   const tem = !pz.exige || itemExigido(pz);
+  const pedir = pz.letras ? "DIGITE A SENHA" : "DIGITE O CÓDIGO";
   let digitado = "", ocupado = false;
   abrirModal(`
     <h3>${ic("terminal")} ${esc(pz.nome)}</h3>
     <div class="terminal ${pz.travado ? "erro" : ""}" id="pt-tela"${fundoTerminal(pz.fotoPz)}>
-      <div id="pt-msg">${pz.travado ? "SISTEMA BLOQUEADO" : !tem ? "ACESSO NEGADO" : "DIGITE O CÓDIGO"}</div>
-      <div class="digitos" id="pt-dig">${"_".repeat(pz.digitos)}</div>
+      <div id="pt-msg">${pz.travado ? "SISTEMA BLOQUEADO" : !tem ? "ACESSO NEGADO" : pedir}</div>
+      <div class="digitos${pz.letras ? " letras" : ""}" id="pt-dig">${"_".repeat(pz.digitos)}</div>
       ${tem && !pz.travado ? `<div class="aviso-term">ATENÇÃO: o sistema bloqueia após tentativas incorretas</div>` : ""}
     </div>
-    ${!tem ? htmlPrecisa(pz) : pz.travado ? `<p class="vazio">O terminal travou. Só o mestre destrava.</p>` : `
+    ${!tem ? htmlPrecisa(pz) : pz.travado ? `<p class="vazio">O terminal travou. Só o mestre destrava.</p>` : pz.letras ? `
+      <div class="teclado letras">${teclasLetras()}</div>` : `
       <div class="teclado">
         ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-tecla="${n}">${n}</button>`).join("")}
         <button data-tecla="apagar" aria-label="Apagar">${ic("voltar")}</button>
@@ -4150,7 +5074,7 @@ function abrirTerminal(pz) {
         if (t === "apagar") digitado = digitado.slice(0, -1);
         else if (digitado.length < pz.digitos) digitado += t;
         tela.classList.remove("erro");
-        msg.textContent = "DIGITE O CÓDIGO";
+        msg.textContent = pedir;
         return mostrar();
       }
       if (digitado.length < pz.digitos) return;
@@ -4172,7 +5096,7 @@ function abrirTerminal(pz) {
       tela.classList.remove("erro");
       void tela.offsetWidth;   // reinicia a animação de tremer
       tela.classList.add("erro");
-      msg.textContent = "CÓDIGO INCORRETO";
+      msg.textContent = pz.letras ? "SENHA INCORRETA" : "CÓDIGO INCORRETO";
       digitado = "";
       mostrar();
       navigator.vibrate?.(150);
@@ -4186,6 +5110,189 @@ function abrirTerminal(pz) {
           return;   // continua "ocupado": travado até o mestre liberar
         }
       }
+      ocupado = false;
+    }));
+  });
+}
+
+// Cifra de Ninguém: Luneta (muro com o texto cifrado; a lente mostra a
+// charada e a marca), Disco (para decifrar) e Resposta (teclado de letras).
+const quebraLinhas = (t, w) => {
+  const o = [];
+  let l = "";
+  for (const p of String(t).split(/\s+/)) { if (l && (l + " " + p).length > w) { o.push(l); l = p; } else l = l ? l + " " + p : p; }
+  if (l) o.push(l);
+  return o;
+};
+function svgMuro(pz) {
+  const cl = quebraLinhas(pz.cifrado, 14), rl = quebraLinhas(pz.charada, 30), R = 74, F = "font-family=\"'Caveat Brush', cursive\"";
+  const pedra = (a, b) => {
+    let s = "";
+    for (let y = 0; y < 9; y++) for (let x = -1; x < 5; x++) {
+      const X = x * 84 + (y % 2 ? 42 : 0), v = (x * 7 + y * 13 + 50) % 5;
+      s += `<rect x="${X + 1.5}" y="${y * 48 + 1.5}" width="81" height="45" rx="5" fill="${v % 2 ? a : b}"/><path d="M${X + 6} ${y * 48 + 4}h70" stroke="#fff" stroke-opacity=".07" stroke-width="2"/>`;
+    }
+    return s;
+  };
+  const fs = Math.min(42, 320 / (Math.max(...cl.map(l => l.length), 1) * .74));
+  const pint = f => cl.map((l, i) => `<text x="180" y="${58 + i * fs * 1.02}" text-anchor="middle" font-size="${fs}" letter-spacing="2" fill="${f}" ${F}>${esc(l)}</text>`).join("");
+  let marca = "";
+  const y0 = 212;
+  if (pz.cifraTipo === "letra") marca = `<circle cx="180" cy="${y0}" r="11" fill="#ffd98a"/>`;
+  if (pz.cifraTipo === "palavra") marca = `<circle cx="180" cy="${y0}" r="11" fill="none" stroke="#ffd98a" stroke-width="4"/>`;
+  if (pz.cifraTipo === "hino") {
+    const k = pz.pauta ?? "", pos = { E: 0, F: 1, G: 2, A: 3, B: 4, C: 5, D: 6 }, n = k.length, x0 = 90, b = y0 + 18;
+    marca = [0, 1, 2, 3, 4].map(i => `<path d="M70 ${b - i * 10}H290" stroke="#ffd98a" stroke-width="1.3"/>`).join("") + [...k].map((l, i) => {
+      if (!(l in pos)) return "";
+      const x = x0 + (n > 1 ? i * 180 / (n - 1) : 90), y = b - pos[l] * 5;
+      return `<ellipse cx="${x}" cy="${y}" rx="7" ry="5" fill="#ffd98a" transform="rotate(-18 ${x} ${y})"/><path d="M${x + 6} ${y - 2}v-30" stroke="#ffd98a" stroke-width="2"/>`;
+    }).join("");
+  }
+  const luz = `${pedra("#1d3a5c", "#234569")}${pint("#7fa3c4")}${marca}${rl.map((l, i) => `<text x="180" y="${264 + i * 28}" text-anchor="middle" font-size="24" fill="#ffe9bd" ${F}>${esc(l)}</text>`).join("")}`;
+  return `<defs><clipPath id="cf-cl"><circle id="cf-cc" r="${R}" cx="180" cy="235"/></clipPath><radialGradient id="cf-esc"><stop offset=".35" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".65"/></radialGradient><linearGradient id="cf-lat" x2="1" y2="1"><stop stop-color="#f0d48a"/><stop offset=".5" stop-color="#8f6c2c"/><stop offset="1" stop-color="#4d3814"/></linearGradient></defs>
+<rect width="360" height="430" fill="#0d0c0f"/>${pedra("#3a363b", "#443f43")}<rect width="360" height="430" fill="url(#cf-esc)"/>${pint("#e8382c")}
+<g clip-path="url(#cf-cl)"><rect width="360" height="430" fill="#0c1a2b"/>${luz}</g>
+<g id="cf-aro" transform="translate(180 235)"><circle r="${R + 7}" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="22" cx="3" cy="5"/><circle r="${R + 7}" fill="none" stroke="url(#cf-lat)" stroke-width="15"/><circle r="${R}" fill="none" stroke="#2b1e0a" stroke-width="2"/>${Array.from({ length: 40 }, (_, i) => `<path d="M0 ${-R - 5}v${i % 5 ? -5 : -9}" stroke="#2b1e0a" stroke-width="1.4" transform="rotate(${i * 9})"/>`).join("")}<path d="M-46 -40A62 62 0 0 1 -14 -60" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="5" stroke-linecap="round"/></g>`;
+}
+function svgDisco() {
+  const P = 360 / 26;
+  const anel = (r, f, s, cls) => Array.from({ length: 26 }, (_, i) => `<g transform="rotate(${i * P})"><path d="M0 ${-r - 17}V${-r + 17}" transform="rotate(${P / 2})" stroke="#3a2a0c" stroke-width="1.6"/><path class="${cls}" data-i="${i}" d="M${-r * .12} ${-r - 16}H${r * .12}V${-r + 16}H${-r * .12}Z" fill="transparent"/><text y="${-r + s * .36}" text-anchor="middle" font-size="${s}" font-weight="700" fill="#241804" pointer-events="none" font-family="Oswald, sans-serif">${f(i)}</text></g>`).join("");
+  return `<defs><linearGradient id="cf-b1" x2="1" y2="1"><stop stop-color="#f1d68c"/><stop offset=".55" stop-color="#b98f3f"/><stop offset="1" stop-color="#7a5a22"/></linearGradient><linearGradient id="cf-b2" x2="1" y2="1"><stop stop-color="#e0b765"/><stop offset="1" stop-color="#a06a34"/></linearGradient></defs>
+<circle r="192" cx="3" cy="5" fill="#000" opacity=".5"/><circle r="192" fill="url(#cf-b1)" stroke="#3a2a0c" stroke-width="2"/>${anel(173, i => AZ[i], 25, "ext")}<circle r="155" fill="url(#cf-b2)" stroke="#3a2a0c" stroke-width="3"/>
+<g id="cf-int">${anel(137, i => AZ[mod26(-i)], 22, "inn")}${Array.from({ length: 26 }, (_, i) => `<circle cy="-96" r="5" fill="#1a1206" transform="rotate(${i * P})"/>`).join("")}</g>
+<g fill="none" stroke="#5d411a" stroke-width="3"><circle r="118"/><circle r="80"/></g>
+<path id="cf-par" d="M-20.5 -190H20.5L14 -120H-14Z" fill="#c0191f" fill-opacity=".28" stroke="#a01015" stroke-width="3" pointer-events="none"/>
+<path d="M-13 -118L-9 0H9L13 -118Z" fill="#4a3a1c" stroke="#241804" stroke-width="2"/><circle r="34" fill="url(#cf-b1)" stroke="#3a2a0c" stroke-width="3"/><path d="M-24 -10L24 10" stroke="#241804" stroke-width="6"/>`;
+}
+// Imagem que vai para os Documentos quando decifram
+function imagemCifra(pz, texto) {
+  const W = 900, H = 640, c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  g.fillStyle = "#1b1a12"; g.fillRect(0, 0, W, H);
+  g.strokeStyle = "#b04a32"; g.lineWidth = 6; g.strokeRect(24, 24, W - 48, H - 48);
+  g.textAlign = "center";
+  g.fillStyle = "#a59c80"; g.font = "600 30px Oswald, sans-serif"; g.fillText("CIFRA DE NINGUÉM · " + semAcento(pz.nome), W / 2, 86);
+  let y = 150;
+  g.fillStyle = "#df7a5f"; g.font = "34px ui-monospace, Menlo, Consolas, monospace";
+  for (const l of quebraLinhas(pz.cifrado, 30)) { g.fillText(l, W / 2, y); y += 46; }
+  y += 30;
+  g.fillStyle = "#e8dfc6"; g.font = "600 52px Teko, Oswald, sans-serif";
+  for (const l of quebraLinhas(texto, 26)) { g.fillText(l, W / 2, y); y += 58; }
+  y += 20;
+  g.fillStyle = "#a59c80"; g.font = "italic 26px Oswald, sans-serif";
+  for (const l of quebraLinhas(pz.charada, 52)) { if (y > H - 50) break; g.fillText(l, W / 2, y); y += 34; }
+  return c.toDataURL("image/jpeg", .85);
+}
+function abrirCifra(pz) {
+  const temLuneta = temEquipado(pz.exige), temDisco = temEquipado(pz.disco);
+  const total = pz.letrasMsg ?? soLetras(pz.cifrado).length;
+  let digitado = "", ocupado = false, rot = 0, sel = 0;
+  abrirModal(`
+    <h3>${ic("olho")} ${esc(pz.nome)}</h3>
+    <div class="cf-abas"><button data-cf-aba="luneta">Luneta</button><button data-cf-aba="disco">Disco</button><button data-cf-aba="resp">Resposta</button></div>
+    <div data-cf="luneta">${temLuneta ? `<svg class="cf-svg" id="cf-muro" viewBox="0 0 360 430" role="img" aria-label="Muro com mensagem cifrada; arraste a luneta">${svgMuro(pz)}</svg>
+      <p class="vazio" style="padding-bottom:0">Arraste o dedo pelo muro.</p>` : htmlPrecisaItem(pz.exige)}</div>
+    <div data-cf="disco">${temDisco ? `<svg class="cf-svg" id="cf-disco" viewBox="-200 -200 400 400" role="img" aria-label="Disco de cifra">${svgDisco()}</svg>
+      <div class="cf-leitura" id="cf-ler"></div>
+      <div class="acoes" style="grid-template-columns:1fr 1fr"><button id="cf-esq">Girar para trás</button><button id="cf-dir">Girar para a frente</button></div>
+      <p class="vazio" style="padding-bottom:0">Gire até a letra da chave ficar embaixo do A. Ache a letra cifrada em um anel e leia a do outro. Toque numa letra para marcar.</p>` : htmlPrecisaItem(pz.disco)}</div>
+    <div data-cf="resp">
+      <div class="terminal" id="cf-tela"><div id="cf-msg">DIGITE A MENSAGEM DECIFRADA</div><div class="cf-resp" id="cf-dig"></div></div>
+      <div class="teclado letras">${teclasLetras()}</div>
+    </div>
+    ${botoesPuzzle}`, cx => {
+    ligarBotoesPuzzle(cx, pz);
+    const aba = nome => {
+      cx.querySelectorAll("[data-cf]").forEach(d => d.classList.toggle("oculto", d.dataset.cf !== nome));
+      cx.querySelectorAll("[data-cf-aba]").forEach(b => b.classList.toggle("primario", b.dataset.cfAba === nome));
+    };
+    cx.querySelectorAll("[data-cf-aba]").forEach(b => b.addEventListener("click", () => aba(b.dataset.cfAba)));
+    aba(temLuneta ? "luneta" : "resp");
+    // Luneta: a lente segue o dedo
+    const muro = $("#cf-muro", cx);
+    if (muro) {
+      const mover = e => {
+        const b = muro.getBoundingClientRect();
+        const x = Math.max(0, Math.min(360, (e.clientX - b.left) / b.width * 360)), y = Math.max(0, Math.min(430, (e.clientY - b.top) / b.height * 430));
+        $("#cf-cc", cx).setAttribute("cx", x); $("#cf-cc", cx).setAttribute("cy", y);
+        $("#cf-aro", cx).setAttribute("transform", `translate(${x} ${y})`);
+      };
+      muro.addEventListener("pointerdown", e => { muro.setPointerCapture(e.pointerId); mover(e); });
+      muro.addEventListener("pointermove", e => { if (e.buttons || e.pointerType !== "mouse") mover(e); });
+    }
+    // Disco: arrastar gira o anel de dentro; tocar numa letra marca o par
+    const disco = $("#cf-disco", cx);
+    if (disco) {
+      const P = 360 / 26;
+      const gira = () => {
+        $("#cf-int", cx).setAttribute("transform", `rotate(${rot * P})`);
+        $("#cf-par", cx).setAttribute("transform", `rotate(${sel * P})`);
+        const k = mod26(Math.round(rot));
+        $("#cf-ler", cx).textContent = `Chave ${AZ[k]}: ${AZ[sel]} vira ${AZ[mod26(k - sel)]}, e ${AZ[mod26(k - sel)]} vira ${AZ[sel]}`;
+      };
+      const passo = n => { rot = mod26(Math.round(rot) + n); gira(); };
+      $("#cf-esq", cx).addEventListener("click", () => passo(-1));
+      $("#cf-dir", cx).addEventListener("click", () => passo(1));
+      let dr = null;
+      const ang = e => { const b = disco.getBoundingClientRect(); return Math.atan2(e.clientY - b.top - b.height / 2, e.clientX - b.left - b.width / 2) * 180 / Math.PI; };
+      disco.addEventListener("pointerdown", e => { dr = { a: ang(e), d: 0, r: rot, t: e.target }; disco.setPointerCapture(e.pointerId); });
+      disco.addEventListener("pointermove", e => {
+        if (!dr) return;
+        const a = ang(e);
+        let d = a - dr.a;
+        d = ((d + 540) % 360) - 180;
+        dr.d += d; dr.a = a;
+        if (Math.abs(dr.d) > 4) { rot = dr.r + dr.d / P; gira(); }
+      });
+      const solta = () => {
+        if (!dr) return;
+        const t = dr.t;
+        if (Math.abs(dr.d) <= 4 && t.dataset?.i) { rot = dr.r; sel = t.classList.contains("ext") ? +t.dataset.i : mod26(+t.dataset.i + Math.round(rot)); }
+        rot = mod26(Math.round(rot));
+        dr = null;
+        gira();
+      };
+      disco.addEventListener("pointerup", solta);
+      disco.addEventListener("pointercancel", solta);
+      gira();
+    }
+    // Resposta: só letras; espaços e sinais vêm do texto cifrado
+    const tela = $("#cf-tela", cx), msg = $("#cf-msg", cx), dig = $("#cf-dig", cx);
+    const montar = (fim = "_") => { let i = 0; return [...pz.cifrado].map(c => AZ.includes(c) ? (digitado[i++] ?? fim) : c).join(""); };
+    const mostrar = () => { dig.textContent = montar(); };
+    mostrar();
+    cx.querySelectorAll("[data-cf='resp'] [data-tecla]").forEach(b => b.addEventListener("click", async () => {
+      if (ocupado) return;
+      const t = b.dataset.tecla;
+      if (t !== "ok") {
+        if (t === "apagar") digitado = digitado.slice(0, -1);
+        else if (digitado.length < total) digitado += t;
+        tela.classList.remove("erro");
+        msg.textContent = "DIGITE A MENSAGEM DECIFRADA";
+        return mostrar();
+      }
+      if (digitado.length < total) { msg.textContent = "FALTAM " + (total - digitado.length) + " LETRAS"; return; }
+      ocupado = true;
+      if (await hashCodigo("cifra:" + digitado) === pz.respostaHash) {
+        try {
+          tela.classList.add("ok");
+          msg.textContent = "DECIFRADO";
+          await resolverPuzzle(pz, { foto: imagemCifra(pz, montar("")) });
+          setTimeout(() => { fecharModal(); toast("Decifrado. A mensagem foi para os Documentos."); }, 1800);
+        } catch (erro) {
+          console.error(erro);
+          ocupado = false;
+          tela.classList.remove("ok");
+          toast("Não deu para concluir. Veja sua conexão.");
+        }
+        return;
+      }
+      tela.classList.remove("erro");
+      void tela.offsetWidth;
+      tela.classList.add("erro");
+      msg.textContent = "MENSAGEM INCORRETA";
+      navigator.vibrate?.(150);
       ocupado = false;
     }));
   });
@@ -4541,6 +5648,100 @@ function modalDarTitulo(j) {
   });
 }
 
+// =====================================================================
+// CONTADORES DE ESTADO — o mestre cria no acervo (Exaustão 0 a 6, Medo...)
+// ---------------------------------------------------------------------
+// Cada jogador guarda uma CÓPIA com o nível em jogadores/{id}.estados.{id}.
+// Oculto: o jogador não vê (nem recebe aviso) até o mestre revelar.
+// O descanso longo tira "tira" níveis de cada um.
+// =====================================================================
+const copiaEstado = e => ({ id: e.id, nome: e.nome, max: e.max, textos: e.textos ?? [], tira: e.tira ?? 0 });
+const chaveEstado = e => JSON.stringify([e.nome, e.max, e.textos ?? [], e.tira ?? 0]);
+function modalEstado(e) {
+  modalFicha({
+    titulo: e ? "Editar contador" : "Novo contador de estado",
+    gaveta: "estados",
+    item: e,
+    semFoto: true,
+    camposHtml: `
+      <label>Nome <input id="es-nome" maxlength="30" placeholder="ex.: Exaustão" value="${esc(e?.nome ?? "")}"></label>
+      <div class="grade-2">
+        <label style="margin:0">Máximo <input id="es-max" type="text" inputmode="numeric" placeholder="ex.: 6" value="${esc(e?.max ?? "")}"></label>
+        <label style="margin:0">Descanso longo tira <input id="es-tira" type="text" inputmode="numeric" placeholder="0" value="${esc(e?.tira || "")}"></label>
+      </div>
+      <label>O que cada nível significa <span style="text-transform:none; letter-spacing:.2px">(uma linha por nível, opcional)</span>
+        <textarea id="es-textos" maxlength="900" placeholder="1: desvantagem em testes de habilidade&#10;2: deslocamento pela metade">${esc((e?.textos ?? []).join("\n"))}</textarea></label>
+      <label class="check"><input id="es-oculto" type="checkbox" ${e?.oculto ? "checked" : ""}> Começa oculto (o jogador só vê quando você revelar)</label>
+      <p class="vazio">Exemplo do 5e: Exaustão, máximo 6, descanso longo tira 1. No nível 6 o personagem morre.</p>`,
+    lerCampos: caixa => {
+      const nome = valorDe(caixa, "#es-nome").trim();
+      if (!nome) return "Dê um nome ao contador.";
+      const max = parseInt(valorDe(caixa, "#es-max"), 10);
+      if (!(max >= 1 && max <= 10)) return "Máximo inválido (de 1 a 10).";
+      const tira = parseInt(valorDe(caixa, "#es-tira"), 10) || 0;
+      if (tira < 0 || tira > max) return "Descanso longo tira: de 0 até o máximo.";
+      const textos = valorDe(caixa, "#es-textos").split("\n").map(l => l.trim().replace(/^\d+\s*[:.)-]\s*/, "")).slice(0, max);
+      while (textos.length && !textos.at(-1)) textos.pop();
+      return { nome, max, tira, textos, oculto: $("#es-oculto", caixa).checked };
+    }
+  });
+}
+// Linhas do resumo do mestre: um contador por linha, com − e +
+function htmlEstadosMestre(j) {
+  const lista = estado.estadosAcervo?.length ? estado.estadosAcervo : Object.values(j.estados ?? {});
+  return lista.map(e => {
+    const c = j.estados?.[e.id], nivel = c?.nivel ?? 0, oculto = c ? c.oculto : !!e.oculto;
+    return `<div class="mini">
+      <span>${ic("ampulheta")} ${esc(e.nome)} <b>${nivel}/${e.max}</b>${oculto ? ` <span style="color:var(--mutado)">(oculto)</span>` : ""}</span>
+      <span style="display:flex; gap:6px">${oculto ? `<button data-est="${esc(e.id)}" data-delta="revelar">Revelar</button>` : ""}<button data-est="${esc(e.id)}" data-delta="-1" aria-label="Menos">−</button><button data-est="${esc(e.id)}" data-delta="1" aria-label="Mais">+</button></span>
+    </div>`;
+  }).join("");
+}
+async function mudarEstado(j, id, delta) {
+  const e = (estado.estadosAcervo ?? []).find(x => x.id === id) ?? j.estados?.[id];
+  if (!e) return;
+  const c = j.estados?.[id], antes = c?.nivel ?? 0;
+  const oculto = delta === "revelar" ? false : c ? c.oculto : !!e.oculto;
+  const nivel = delta === "revelar" ? antes : limitar(antes + Number(delta), 0, e.max);
+  if (delta !== "revelar" && nivel === antes) return;
+  try {
+    await banco.atualizarJogador(estado.mesaId, j.id, { ["estados." + id]: { ...copiaEstado({ ...e, id }), oculto, nivel } });
+    if (nivel === e.max && nivel > antes) { toast(j.nome + " chegou ao máximo de " + e.nome); navigator.vibrate?.(200); }
+  } catch (erro) { console.error(erro); toast("Não deu para salvar. Veja sua conexão."); }
+}
+// Se o mestre editar um contador, atualiza a cópia de quem tem (mantém o nível)
+function sincronizarEstados() {
+  if (estado.papel !== "mestre" || !estado.mesaId) return;
+  for (const j of estado.jogadores)
+    for (const [id, c] of Object.entries(j.estados ?? {})) {
+      const e = estado.estadosAcervo.find(x => x.id === id);
+      if (e && chaveEstado(e) !== chaveEstado(c))
+        banco.atualizarJogador(estado.mesaId, j.id, { ["estados." + id]: { ...copiaEstado(e), oculto: c.oculto, nivel: Math.min(c.nivel ?? 0, e.max) } }).catch(console.error);
+    }
+}
+// Jogador: barrinhas no cartão de sinais vitais e aviso quando muda
+function renderEstadosJogador(eu) {
+  const caixa = $("#j-estados");
+  if (!caixa) return;
+  const vis = Object.values(eu?.estados ?? {}).filter(e => !e.oculto && e.nivel > 0).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  const texto = e => e.textos?.[e.nivel - 1] ?? "";
+  caixa.innerHTML = vis.map(e => `
+    <div class="estado-pj">
+      <div class="topo-est"><span>${esc(e.nome)}</span><span>${e.nivel}/${e.max}</span></div>
+      <div class="barra"><div style="width:${e.nivel / e.max * 100}%"></div></div>
+      ${texto(e) ? `<div class="det">${esc(texto(e))}</div>` : ""}
+    </div>`).join("");
+  const agora = new Map(Object.values(eu?.estados ?? {}).filter(e => !e.oculto).map(e => [e.id, e.nivel ?? 0]));
+  if (estado.estadosVistos)
+    for (const e of Object.values(eu?.estados ?? {})) {
+      if (e.oculto) continue;
+      const antes = estado.estadosVistos.get(e.id) ?? 0;
+      if (e.nivel > antes) { toast(e.nome + " subiu para " + e.nivel + (texto(e) ? ": " + texto(e) : "")); navigator.vibrate?.(200); }
+      else if (e.nivel < antes) toast(e.nome + " desceu para " + e.nivel);
+    }
+  estado.estadosVistos = agora;
+}
+
 // Detalhes do título (o jogador vê ao tocar no título)
 function htmlDetalhesTitulo(t) {
   const linhas = [
@@ -4574,6 +5775,21 @@ $("#j-titulo").addEventListener("click", () => {
     cx => $("#tj-fechar", cx).addEventListener("click", fecharModal));
 });
 
+// Vagas do corpo na calculadora, com os itens da mochila em cada uma
+function htmlVagasCalc(inv) {
+  const vaga = v => {
+    const l = inv.filter(x => x.encaixe === v);
+    return `<label class="calc-ln">${NOMES_VAGA[v]}<select data-vaga="${v}" style="margin-left:auto; width:auto; max-width:60%" ${l.length ? "" : "disabled"}>
+      <option value="">${l.length ? "Nada" : "Nada na mochila"}</option>${l.map(x => `<option value="${esc(x.itemId)}" ${x.equipado ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></label>`;
+  };
+  const ac = inv.filter(x => x.encaixe === "acessorio");
+  return `<h3 style="margin-top:14px; font-size:1.05rem">Equipamento <span style="color:var(--mutado); font-size:.85rem">(equipar aqui = equipar na mochila)</span></h3>
+    ${["cabeca", "tronco", "luva", "bota"].map(vaga).join("")}
+    <div class="calc-ln"><span>Acessórios</span><b style="font-size:1.1rem">${ac.filter(x => x.equipado).length}/${limiteVaga("acessorio")}</b></div>
+    ${ac.length ? ac.map(x => `<label class="calc-ln" style="padding-left:12px"><input type="checkbox" data-acess="${esc(x.itemId)}" ${x.equipado ? "checked" : ""}> ${esc(x.nome)} <small>${esc(textoBonus(x.bonus))}</small></label>`).join("")
+      : `<p class="vazio" style="padding:4px 0 8px">Nenhum acessório na mochila.</p>`}`;
+}
+
 function abrirCalculadora() {
   const chave = "rpg-calc-" + (estado.papel || "jogador");
   let salvo = null;
@@ -4590,15 +5806,25 @@ function abrirCalculadora() {
   const ehJogador = estado.papel === "jogador";
   // Título dado pelo mestre: soma nos atributos e dá proficiências (com cadeado)
   const t = ehJogador ? estado.jogadores.find(j => j.id === estado.jogadorId)?.titulo ?? null : null;
-  const bonus = a => t?.mods?.[a] ?? 0;
-  const resT = a => !!t?.resistencias?.includes(a);
-  const perT = nome => !!t?.pericias?.includes(nome);
+  // Itens vestidos: somam como o título; a armadura muda a conta da CA
+  const inv = ehJogador ? estado.inventario : [];
+  const vest = inv.filter(x => ehCorpo(x) && x.equipado);
+  const somaMods = a => vest.reduce((s, x) => s + (x.bonus?.mods?.find(y => y.a === a)?.v ?? 0), 0);
+  const arm = vest.find(x => x.encaixe === "tronco" && x.armadura?.tipo);
+  const caBonus = vest.reduce((s, x) => s + (x.bonus?.ca ?? 0), 0);
+  const furtDesv = vest.some(x => x.armadura?.furtDesv);
+  const bonus = a => (t?.mods?.[a] ?? 0) + somaMods(a);
+  const resT = a => !!t?.resistencias?.includes(a) || vest.some(x => x.bonus?.resistencias?.includes(a));
+  const perT = nome => !!t?.pericias?.includes(nome) || vest.some(x => x.bonus?.pericias?.includes(nome));
   const valor = a => limitar(c.atr[a] + bonus(a), 1, 30);
 
   abrirModal(`
     <h3>${ic("calc")} Calculadora</h3>
     <div style="color:var(--mutado); font-size:.9rem">Regras do D&D 5e. Os números ficam salvos neste aparelho.</div>
-    ${t ? `<div class="aviso" style="margin-top:10px">${ic("coroa")} Título: <b>${esc(t.nome)}</b>. Os bônus em ferrugem e o que tem cadeado vêm do título.${t.outras ? "<br>Armas e ferramentas: " + esc(t.outras) : ""}${t.notas ? "<br>" + esc(t.notas) : ""}</div>` : ""}
+    ${t ? `<div class="aviso" style="margin-top:10px">${ic("coroa")} Título: <b>${esc(t.nome)}</b>. Os bônus em ferrugem e o que tem cadeado vêm do título${vest.length ? " e dos itens vestidos" : ""}.${t.outras ? "<br>Armas e ferramentas: " + esc(t.outras) : ""}${t.notas ? "<br>" + esc(t.notas) : ""}</div>`
+      : vest.length ? `<div class="aviso" style="margin-top:10px">Os bônus em ferrugem e o que tem cadeado vêm dos itens vestidos.</div>` : ""}
+    ${ehJogador ? htmlVagasCalc(inv) : ""}
+    <div id="cl-avisos"></div>
     <div class="carga-linha" style="margin-top:12px">
       <label class="cap">Nível <input id="cl-nivel" type="text" inputmode="numeric" value="${c.nivel}"></label>
       <span>Proficiência <b id="cl-prof"></b></span>
@@ -4608,7 +5834,7 @@ function abrirCalculadora() {
     </div>
     <div class="calc-atr">
       <div class="calc-cx"><span>Iniciativa</span><b id="cl-ini"></b></div>
-      <div class="calc-cx"><span>CA sem armadura</span><b id="cl-ca"></b></div>
+      <div class="calc-cx"><span>CA${arm ? ` <small style="color:var(--mutado)">${esc(arm.nome)}</small>` : " sem armadura"}</span><b id="cl-ca"></b></div>
       <div class="calc-cx"><span>Percepção passiva</span><b id="cl-pp"></b></div>
       <div class="calc-cx"><span>CD magia<select id="cl-conj">${ATRIBUTOS.map(a =>
         `<option ${a === c.conj ? "selected" : ""}>${a}</option>`).join("")}</select></span><b id="cl-cd"></b></div>
@@ -4619,7 +5845,7 @@ function abrirCalculadora() {
     ${ATRIBUTOS.map(a => `<label class="calc-ln"><input type="checkbox" data-tr="${a}" ${c.tr.includes(a) || resT(a) ? "checked" : ""} ${resT(a) ? "disabled" : ""}> ${a}${resT(a) ? " " + ic("cadeado") : ""}<b id="cl-t-${a}"></b></label>`).join("")}
     <h3 style="margin-top:16px; font-size:1.05rem">Perícias <span style="color:var(--mutado); font-size:.85rem">(marque as treinadas)</span></h3>
     ${PERICIAS.map(([nome, a], i) => `<label class="calc-ln"><input type="checkbox" data-per="${i}" ${c.per.includes(nome) || perT(nome) ? "checked" : ""} ${perT(nome) ? "disabled" : ""}>
-      ${nome} <small>${a}</small>${perT(nome) ? ic("cadeado") : ""}<b id="cl-p-${i}"></b></label>`).join("")}
+      ${nome} <small>${a}${nome === "Furtividade" && furtDesv ? " · desvantagem" : ""}</small>${perT(nome) ? ic("cadeado") : ""}<b id="cl-p-${i}"></b></label>`).join("")}
     <div class="acoes"><button id="cl-fechar">Fechar</button></div>`, caixa => {
 
     const calcular = () => {
@@ -4632,7 +5858,11 @@ function abrirCalculadora() {
       });
       PERICIAS.forEach(([nome, a], i) => { $("#cl-p-" + i, caixa).textContent = sinal(m(a) + (treinada(nome) ? prof : 0)); });
       $("#cl-ini", caixa).textContent = sinal(m("DES"));
-      $("#cl-ca", caixa).textContent = 10 + m("DES");
+      const des = m("DES"), ab = arm?.armadura;
+      $("#cl-ca", caixa).textContent = (!ab ? 10 + des : ab.tipo === "leve" ? ab.base + des : ab.tipo === "media" ? ab.base + Math.min(des, 2) : ab.base) + caBonus;
+      const avisos = [ab?.forMin && valor("FOR") < ab.forMin && `${esc(arm.nome)} pede FOR ${ab.forMin}: −3 m de deslocamento.`,
+        furtDesv && "Desvantagem em Furtividade por causa da armadura."].filter(Boolean);
+      $("#cl-avisos", caixa).innerHTML = avisos.map(a => `<div class="aviso" style="margin-top:8px">${a}</div>`).join("");
       $("#cl-pp", caixa).textContent = 10 + m("SAB") + (treinada("Percepção") ? prof : 0);
       $("#cl-cd", caixa).textContent = 8 + prof + m(c.conj);
       $("#cl-carga", caixa).textContent = kg(valor("FOR") * KG_POR_FOR);
@@ -4670,6 +5900,19 @@ function abrirCalculadora() {
       }
     });
     $("#cl-fechar", caixa).addEventListener("click", fecharModal);
+    // Equipar aqui é o mesmo que equipar na mochila; depois reabre com as contas novas
+    caixa.querySelectorAll("[data-vaga]").forEach(s => s.addEventListener("change", async () => {
+      const atual = estado.inventario.find(x => x.encaixe === s.dataset.vaga && x.equipado);
+      const novo = estado.inventario.find(x => x.itemId === s.value);
+      if (novo) await equiparItem(novo, true);
+      else if (atual) await equiparItem(atual, false);
+      abrirCalculadora();
+    }));
+    caixa.querySelectorAll("[data-acess]").forEach(k => k.addEventListener("change", async () => {
+      const e = estado.inventario.find(x => x.itemId === k.dataset.acess);
+      if (e) await equiparItem(e, k.checked);
+      abrirCalculadora();
+    }));
     calcular();
   });
 }
@@ -4684,7 +5927,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-23-ferramentas";
+const VERSAO_APP = "2026-12-27-quests";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
