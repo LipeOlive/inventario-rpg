@@ -177,6 +177,13 @@
   .etapa.feita .marca { border-color: var(--ok); color: var(--ok); }
   .st-quest { font-family: var(--fonte-titulo); letter-spacing: 1px; text-transform: uppercase; font-size: .95rem; }
   .st-quest.concluida { color: var(--ok); } .st-quest.falhou { color: var(--perigo-texto); }
+  .lu-cena { position: relative; margin-top: 8px; border-radius: 6px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; background: #000; }
+  .lu-cena img { display: block; width: 100%; pointer-events: none; }
+  .lu-lente { position: absolute; border-radius: 50%; border: 6px solid #b98f3f; box-shadow: 0 0 0 2px #3a2a0c, 0 6px 18px rgba(0,0,0,.65); background-repeat: no-repeat; pointer-events: none; transition: border-color .2s; }
+  .lu-lente.achou { border-color: #6fcf6f; }
+  .lu-marcar { position: relative; cursor: crosshair; margin: 4px 0 10px; }
+  .lu-marcar img { display: block; width: 100%; border-radius: 4px; }
+  .lu-alvo { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 3px solid var(--destaque); border-radius: 50%; box-shadow: 0 0 0 2px #000; pointer-events: none; }
   .slot.equip { border-color: var(--ok); }
   .slot.equip::before { content: "E"; position: absolute; left: 4px; bottom: 3px; z-index: 1; font-family: var(--fonte-titulo); font-size: .95rem; line-height: 1;
     color: #17150e; background: var(--ok); border-radius: 2px; padding: 2px 4px 0; }
@@ -2685,7 +2692,7 @@ function resumoItem(gaveta, it) {
     return [TAMANHOS[it.tamanho], it.tipo === "fogo" ? "De fogo" : "Branca", textoDano(it.dano), kg(it.peso), mun && "usa " + mun, preco].filter(Boolean).join(" · ");
   }
   if (gaveta === "equipamentos") return [kg(it.peso), it.craft && "material de craft", it.ferramenta && "ferramenta",
-    ehCorpo(it) && NOMES_VAGA[it.encaixe].toLowerCase(), textoArmadura(it.armadura), textoBonus(it.bonus), textoUso(it.uso, it.racao),
+    ehCorpo(it) && NOMES_VAGA[it.encaixe].toLowerCase(), it.disco && "disco de cifra", textoArmadura(it.armadura), textoBonus(it.bonus), textoUso(it.uso, it.racao),
     it.coletaCom && "coletado com " + it.coletaCom.nome + " (máx. " + (it.coletaMax ?? 5) + ")", preco].filter(Boolean).join(" · ");
   if (gaveta === "receitas") return textoReceita(it);
   if (gaveta === "titulos") return textoTitulo(it);
@@ -2967,6 +2974,7 @@ function modalEquipamento(eq) {
         <label style="margin:0">Preço (créditos) <input id="eq-preco" type="text" inputmode="decimal" placeholder="opcional" value="${esc(eq?.preco ?? "")}"></label>
       </div>
       <label class="check"><input id="eq-craft" type="checkbox" ${eq?.craft ? "checked" : ""}> Material de craft</label>
+      <label class="check"><input id="eq-disco" type="checkbox" ${eq?.disco ? "checked" : ""}> Disco de cifra (na mochila, o botão Abrir disco mostra o disco)</label>
       <label>Onde se usa <select id="eq-encaixe">${Object.entries(ENCAIXES).map(([v, t]) => `<option value="${v}" ${v === enc ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <div data-eq="corpo">
         <label>Bônus quando equipado <span style="text-transform:none; letter-spacing:.2px">(ex.: 1 ou -1; vazio = nada)</span></label>
@@ -3035,7 +3043,7 @@ function modalEquipamento(eq) {
       const ferr = estado.equipamentos.find(x => x.id === valorDe(caixa, "#eq-coleta"));
       const max = parseInt(valorDe(caixa, "#eq-coleta-max"), 10);
       if (ferr && !(max > 0)) return "Máximo na mochila inválido.";
-      return { nome, peso, preco, craft: $("#eq-craft", caixa).checked, encaixe, ferramenta: encaixe === "ferramenta",
+      return { nome, peso, preco, craft: $("#eq-craft", caixa).checked, disco: $("#eq-disco", caixa).checked, encaixe, ferramenta: encaixe === "ferramenta",
         bonus: corpo ? { mods, ca, resistencias: ATRIBUTOS.filter(a => $(`[data-eq-res="${a}"]`, caixa).checked),
           pericias: PERICIAS.map(([n]) => n).filter(n => $(`[data-eq-per="${n}"]`, caixa).checked) } : null,
         armadura: encaixe === "tronco" && armTipo ? { tipo: armTipo, base, forMin: forMin || null, furtDesv: $("#eq-furt", caixa).checked } : null,
@@ -3405,6 +3413,7 @@ function copiaParaMochila(gaveta, it) {
   if (gaveta === "equipamentos" && ehCorpo(it)) Object.assign(base, { encaixe: it.encaixe, bonus: it.bonus ?? null, armadura: it.armadura ?? null });
   if (gaveta === "equipamentos" && it.uso) base.uso = it.uso;
   if (gaveta === "equipamentos" && it.racao) base.racao = true;
+  if (gaveta === "equipamentos" && it.disco) base.disco = true;
   if (gaveta === "armas") Object.assign(base, {
     tipo: it.tipo, tamanho: it.tamanho, dano: it.dano, municaoId: it.municaoId ?? null,
     municaoNome: estado.equipamentos.find(e => e.id === it.municaoId)?.nome
@@ -4054,6 +4063,7 @@ function renderMochila() {
       <div class="bts">
         ${ehFogo(e) ? `<button data-atirar="${esc(e.itemId)}" class="primario pequeno" title="Gasta 1 munição">${ic("alvo")} Atirar</button>` : ""}
         ${e.uso ? `<button data-usar="${esc(e.itemId)}" class="primario pequeno">Usar</button>` : ""}
+        ${e.disco ? `<button data-abrir-disco="${esc(e.itemId)}" class="primario pequeno">Abrir disco</button>` : ""}
         ${e.ferramenta || ehCorpo(e) ? `<button data-equipar="${esc(e.itemId)}" class="${e.equipado ? "" : "primario pequeno"}">${e.equipado ? "Desequipar" : "Equipar"}</button>` : ""}
         <button data-largar="${esc(e.itemId)}" title="Largar 1">${ic("menos")} Largar</button>
       </div>
@@ -4072,6 +4082,10 @@ function renderMochila() {
   caixa.querySelectorAll("[data-equipar]").forEach(b => b.addEventListener("click", () => {
     const e = estado.inventario.find(x => x.itemId === b.dataset.equipar);
     if (e) equiparItem(e, !e.equipado);
+  }));
+  caixa.querySelectorAll("[data-abrir-disco]").forEach(b => b.addEventListener("click", () => {
+    const e = estado.inventario.find(x => x.itemId === b.dataset.abrirDisco);
+    if (e) abrirDisco(e.nome);
   }));
   caixa.querySelectorAll("[data-usar]").forEach(b => b.addEventListener("click", () => {
     const e = estado.inventario.find(x => x.itemId === b.dataset.usar);
@@ -4655,8 +4669,9 @@ function mostrarNpc(n, apresentacao) {
 // Resolvido por um, vale para todos; a recompensa sai sozinha.
 // Cada jogador tem no máximo um puzzle pendente por vez.
 // =====================================================================
-const TIPOS_PUZZLE = { terminal: "Terminal", lapis: "Página do lápis", porta: "Porta, baú ou fechadura", cifra: "Cifra de Ninguém" };
-const ICONE_PUZZLE = { terminal: "terminal", lapis: "nota", porta: "porta", cifra: "olho" };
+const TIPOS_PUZZLE = { terminal: "Terminal", lapis: "Página do lápis", porta: "Porta, baú ou fechadura", luneta: "Luneta", frase: "Frase", cifra: "Cifra de Ninguém (antiga)" };
+const ICONE_PUZZLE = { terminal: "terminal", lapis: "nota", porta: "porta", luneta: "olho", frase: "doc", cifra: "olho" };
+const TOLERANCIA = { facil: ["Fácil", .11], medio: ["Médio", .07], dificil: ["Difícil", .04] };
 // Cifra de Ninguém: disco de A a Z com o anel de dentro ao contrário.
 // Letra cifrada = (chave - letra) mod 26; decifrar é o mesmo gesto.
 // Espaços e sinais não gastam letra da chave.
@@ -4690,6 +4705,7 @@ const pendentePara = (pz, j) => pz.status === "pendente" && pz.para?.[j] && !pz.
 
 function modalPuzzle(pz) {
   let fotoAntes = pz?.fotoAntes ?? null, fotoDepois = pz?.fotoDepois ?? null, fotoPz = pz?.fotoPz ?? null, fotoAberto = pz?.fotoAberto ?? null;
+  let alvo = pz?.alvo ?? null;
   const itens = itensDoAcervo(), docs = estado.documentosAcervo ?? [];
   const sel = (v, atual) => v === atual ? "selected" : "";
   const atualExige = pz?.exige ? pz.exige.gaveta + ":" + pz.exige.itemId : "";
@@ -4703,7 +4719,7 @@ function modalPuzzle(pz) {
     semFoto: true,
     camposHtml: `
       <label>Nome <input id="pz-nome" maxlength="40" placeholder="ex.: Terminal da sala 3" value="${esc(pz?.nome ?? "")}"></label>
-      <label>Tipo <select id="pz-tipo">${Object.entries(TIPOS_PUZZLE).map(([v, t]) => `<option value="${v}" ${sel(v, pz?.tipo ?? "terminal")}>${t}</option>`).join("")}</select></label>
+      <label>Tipo <select id="pz-tipo">${Object.entries(TIPOS_PUZZLE).filter(([v]) => v !== "cifra" || pz?.tipo === "cifra").map(([v, t]) => `<option value="${v}" ${sel(v, pz?.tipo ?? "terminal")}>${t}</option>`).join("")}</select></label>
       <div data-so="terminal">
         <label>Código em <select id="pz-tipo-cod"><option value="num">números (até 8)</option><option value="letras" ${pz?.letras ? "selected" : ""}>letras (até 12)</option></select></label>
         <label>Código <input id="pz-codigo" type="text" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="vazio = abre só com o item" value="${esc(pz?.codigo ?? "")}"></label>
@@ -4725,7 +4741,20 @@ function modalPuzzle(pz) {
         <div id="pz-prev-depois">${fotoDepois ? htmlFoto(fotoDepois, "foto previa") : ""}</div>
         <p class="vazio">Use o mesmo enquadramento nas duas. Quando terminarem de riscar, a solucionada vai para os Documentos de todos.</p>
       </div>
-      <div data-so="terminal porta">
+      <div data-so="luneta">
+        <label>Imagem que eles veem (ex.: uma parede branca) <input id="pz-lu-antes" type="file" accept="image/*"></label>
+        <div id="pz-lu-prev-antes">${fotoAntes && pz?.tipo === "luneta" ? htmlFoto(fotoAntes, "foto previa") : ""}</div>
+        <label>Imagem com a mensagem (mesmo tamanho e enquadramento) <input id="pz-lu-depois" type="file" accept="image/*"></label>
+        <p class="vazio" style="padding:0">Toque na imagem abaixo para marcar onde está a mensagem.</p>
+        <div id="pz-lu-marcar" class="lu-marcar"></div>
+        <label>Dificuldade para achar <select id="pz-lu-tol">${Object.entries(TOLERANCIA).map(([v, [t]]) => `<option value="${v}" ${sel(v, pz?.tolerancia ?? "medio")}>${t}</option>`).join("")}</select></label>
+        <p class="vazio">A lente mostra a segunda imagem por baixo da primeira. Quem segurar a lente em cima da mensagem resolve, e a imagem com a mensagem vai para os Documentos de todos.</p>
+      </div>
+      <div data-so="frase">
+        <label>Frase certa <input id="pz-frase" maxlength="80" autocomplete="off" placeholder="ex.: Siga o sino da igreja" value="${esc(pz?.frase ?? "")}"></label>
+        <p class="vazio">O jogador digita com um teclado de letras; espaços e sinais já aparecem prontos. Acento e maiúscula não contam.</p>
+      </div>
+      <div data-so="terminal porta frase">
         <label>Foto (opcional) <input id="pz-foto" type="file" accept="image/*"></label>
         <div id="pz-prev-foto">${fotoPz ? htmlFoto(fotoPz, "foto previa") : ""}</div>
         <label>Foto aberto (opcional) <input id="pz-aberto" type="file" accept="image/*"></label>
@@ -4747,7 +4776,7 @@ function modalPuzzle(pz) {
       };
       $("#pz-tipo", caixa).addEventListener("change", () => {
         mostrar();
-        if (!pz && $("#pz-tipo", caixa).value === "cifra") $("#pz-gasta", caixa).checked = false;   // a luneta não acaba
+        if (!pz && ["cifra", "luneta"].includes($("#pz-tipo", caixa).value)) $("#pz-gasta", caixa).checked = false;   // a luneta não acaba
       });
       mostrar();
       const tipoCod = () => {
@@ -4780,6 +4809,28 @@ function modalPuzzle(pz) {
       foto("#pz-depois", "#pz-prev-depois", f => fotoDepois = f);
       foto("#pz-foto", "#pz-prev-foto", f => fotoPz = f);
       foto("#pz-aberto", "#pz-prev-aberto", f => fotoAberto = f);
+      foto("#pz-lu-antes", "#pz-lu-prev-antes", f => fotoAntes = f);
+      // Luneta: a segunda imagem aparece grande para marcar o ponto da mensagem
+      const marcar = () => {
+        $("#pz-lu-marcar", caixa).innerHTML = fotoDepois && $("#pz-tipo", caixa).value === "luneta" && (pz?.tipo === "luneta" || fotoDepoisNova)
+          ? `<img src="${fotoDepois}" alt="">${alvo ? `<span class="lu-alvo" style="left:${alvo.x * 100}%; top:${alvo.y * 100}%"></span>` : ""}` : "";
+      };
+      let fotoDepoisNova = false;
+      $("#pz-lu-depois", caixa).addEventListener("change", async e => {
+        const arq = e.target.files[0];
+        if (!arq) return;
+        try { fotoDepois = await comprimirFoto(arq, 900, 0.72); fotoDepoisNova = true; alvo = null; marcar(); }
+        catch { toast("Não consegui abrir essa imagem. Tente outra."); }
+      });
+      $("#pz-lu-marcar", caixa).addEventListener("click", e => {
+        const img = $("#pz-lu-marcar img", caixa);
+        if (!img) return;
+        const r = img.getBoundingClientRect();
+        alvo = { x: limitar((e.clientX - r.left) / r.width, 0, 1), y: limitar((e.clientY - r.top) / r.height, 0, 1) };
+        marcar();
+      });
+      $("#pz-tipo", caixa).addEventListener("change", marcar);
+      marcar();
     },
     lerCampos: caixa => {
       const nome = valorDe(caixa, "#pz-nome").trim(), tipo = valorDe(caixa, "#pz-tipo");
@@ -4806,6 +4857,13 @@ function modalPuzzle(pz) {
         if (!exige) return "Escolha o item exigido (por exemplo, o Lápis).";
       }
       if (tipo === "porta" && !exige) return "Escolha o item que abre (chave, cartão...).";
+      const frase = valorDe(caixa, "#pz-frase").trim();
+      if (tipo === "luneta") {
+        if (!fotoAntes || !fotoDepois) return "Envie as duas imagens (a que eles veem e a com a mensagem).";
+        if (!alvo) return "Toque na imagem com a mensagem para marcar onde ela está.";
+        if (!exige) return "Escolha a Luneta em Item exigido.";
+      }
+      if (tipo === "frase" && !soLetras(frase)) return "Escreva a frase certa.";
       if (tipo === "cifra") {
         const k = chaveCifra(cfTipo, cfChave);
         if (!k) return "Escreva a resposta da charada (é a chave).";
@@ -4822,8 +4880,9 @@ function modalPuzzle(pz) {
         cifraTipo: tipo === "cifra" ? cfTipo : null, chave: tipo === "cifra" ? cfChave : "",
         charada: tipo === "cifra" ? cfCharada : "", mensagem: tipo === "cifra" ? cfMsg : "",
         recompensa: rec ? { ...rec, qtd: q > 0 ? q : 1 } : null,
-        fotoAntes: tipo === "lapis" ? fotoAntes : null, fotoDepois: tipo === "lapis" ? fotoDepois : null,
-        fotoPz: ["terminal", "porta"].includes(tipo) ? fotoPz : null, fotoAberto: ["terminal", "porta"].includes(tipo) ? fotoAberto : null,
+        fotoAntes: ["lapis", "luneta"].includes(tipo) ? fotoAntes : null, fotoDepois: ["lapis", "luneta"].includes(tipo) ? fotoDepois : null,
+        alvo: tipo === "luneta" ? alvo : null, tolerancia: tipo === "luneta" ? valorDe(caixa, "#pz-lu-tol") : null, frase: tipo === "frase" ? frase : "",
+        fotoPz: ["terminal", "porta", "frase"].includes(tipo) ? fotoPz : null, fotoAberto: ["terminal", "porta", "frase"].includes(tipo) ? fotoAberto : null,
         notas: valorDe(caixa, "#pz-notas").trim()
       };
     }
@@ -4846,6 +4905,10 @@ async function copiaPuzzleMesa(pz) {
     exige: pz.exige ?? null, gasta: pz.gasta !== false, fotoAntes: pz.fotoAntes ?? null, fotoDepois: pz.fotoDepois ?? null,
     fotoPz: pz.fotoPz ?? null, fotoAberto: pz.fotoAberto ?? null, letras: !!pz.letras, disco: pz.disco ?? null,
     ...(pz.tipo === "cifra" ? await dadosCifra(pz) : {}),
+    ...(pz.tipo === "luneta" ? { alvo: pz.alvo, tolerancia: pz.tolerancia ?? "medio" } : {}),
+    // Frase: a mesa recebe só o molde (letras viram _) e o hash da resposta
+    ...(pz.tipo === "frase" ? { fraseMolde: semAcento(pz.frase).replace(/[A-Z]/g, "_"), letrasFrase: soLetras(pz.frase).length,
+      respostaHash: await hashCodigo("frase:" + soLetras(pz.frase)) } : {}),
     recompensa, erros: 0, travado: false, desistiu: {}, status: "pendente", liberadoEm: Date.now()
   };
 }
@@ -4867,6 +4930,8 @@ function modalLiberarPuzzle(pz) {
     <h3>${ic(ICONE_PUZZLE[pz.tipo])} ${esc(pz.nome)}</h3>
     <div style="color:var(--mutado)">${esc(textoPuzzle(pz))}</div>
     ${temCodigo ? `<div class="mini"><span class="rotulo-mut">Código</span><b style="font-family:ui-monospace,monospace; font-size:1.2rem">${esc(pz.codigo)}</b></div>` : ""}
+    ${pz.tipo === "frase" ? `<div class="mini" style="flex-wrap:wrap"><span class="rotulo-mut">Frase</span><b style="width:100%">${esc(pz.frase)}</b></div>` : ""}
+    ${pz.tipo === "luneta" && pz.fotoDepois ? `<div class="lu-marcar" style="cursor:default"><img src="${pz.fotoDepois}" alt="">${pz.alvo ? `<span class="lu-alvo" style="left:${pz.alvo.x * 100}%; top:${pz.alvo.y * 100}%"></span>` : ""}</div>` : ""}
     ${pz.tipo === "cifra" ? `<div class="mini"><span class="rotulo-mut">Chave</span><b>${esc(chaveCifra(pz.cifraTipo, pz.chave))}</b></div>
       <div class="mini" style="flex-wrap:wrap"><span class="rotulo-mut">Mensagem</span><b style="width:100%">${esc(semAcento(pz.mensagem))}</b></div>` : ""}
     ${pz.notas ? `<p style="white-space:pre-wrap">${ic("cadeado")} ${esc(pz.notas)}</p>` : ""}
@@ -4995,7 +5060,7 @@ async function resolverPuzzle(pz, extra) {
   if (pz.gasta && usado) await banco.alterarQtd(m, eu, usado.itemId, -1, usado.qtd);
   // "atual" = versão mais nova (alguém pode ter desistido depois que este puzzle foi aberto)
   const alvos = Object.keys(atual.para ?? {}).filter(j => !atual.desistiu?.[j] && (j === eu || estado.jogadores.some(x => x.id === j)));
-  if (pz.tipo === "lapis")
+  if (pz.tipo === "lapis" || pz.tipo === "luneta")
     for (const j of alvos) await banco.enviarDocumento(m, j, "pz_" + pz.id, { nome: pz.nome, foto: pz.fotoDepois, pasta: "Puzzles" });
   if (pz.tipo === "cifra" && extra?.foto)
     for (const j of alvos) await banco.enviarDocumento(m, j, "pz_" + pz.id, { nome: pz.nome, foto: extra.foto, pasta: "Puzzles" });
@@ -5006,6 +5071,8 @@ async function resolverPuzzle(pz, extra) {
 
 function abrirPuzzle(pz) {
   if (pz.tipo === "cifra") return abrirCifra(pz);
+  if (pz.tipo === "luneta") return abrirLuneta(pz);
+  if (pz.tipo === "frase") return abrirFrase(pz);
   if (pz.tipo === "lapis") return abrirLapis(pz);
   if (pz.tipo === "terminal" && pz.codigoHash) return abrirTerminal(pz);
   return abrirFechadura(pz);   // porta, ou terminal que abre só com o item
@@ -5295,6 +5362,149 @@ function abrirCifra(pz) {
       navigator.vibrate?.(150);
       ocupado = false;
     }));
+  });
+}
+
+// LUNETA: a primeira imagem fica na tela; dentro da lente aparece a segunda,
+// no mesmo lugar. Segurar a lente em cima da mensagem por 1 segundo resolve.
+function abrirLuneta(pz) {
+  const tem = itemExigido(pz) || !pz.exige;
+  abrirModal(`
+    <h3>${ic("olho")} ${esc(pz.nome)}</h3>
+    ${tem ? `<p class="vazio" style="padding:0">Arraste o dedo para olhar pela luneta.</p>
+      <div class="lu-cena" id="lu-cena"><img id="lu-base" src="${pz.fotoAntes}" alt=""><div class="lu-lente" id="lu-lente"></div></div>`
+      : htmlPrecisa(pz) + `<div class="lu-cena"><img src="${pz.fotoAntes}" alt=""></div>`}
+    ${botoesPuzzle}`, cx => {
+    ligarBotoesPuzzle(cx, pz);
+    if (!tem) return;
+    const cena = $("#lu-cena", cx), lente = $("#lu-lente", cx), base = $("#lu-base", cx);
+    const tol = (TOLERANCIA[pz.tolerancia] ?? TOLERANCIA.medio)[1];
+    let pos = { x: .5, y: .5 }, timer = null, terminou = false;
+    const desenhar = () => {
+      const W = base.clientWidth, H = base.clientHeight, d = Math.round(W * .42);
+      const x = pos.x * W, y = pos.y * H;
+      Object.assign(lente.style, { width: d + "px", height: d + "px", left: x - d / 2 + "px", top: y - d / 2 + "px",
+        backgroundImage: `url('${pz.fotoDepois}')`, backgroundSize: W + "px " + H + "px",
+        backgroundPosition: (d / 2 - x - 6) + "px " + (d / 2 - y - 6) + "px" });
+    };
+    const conferir = () => {
+      if (terminou || !pz.alvo) return;
+      const W = base.clientWidth, H = base.clientHeight;
+      const dist = Math.hypot((pos.x - pz.alvo.x) * W, (pos.y - pz.alvo.y) * H) / W;
+      const dentro = dist <= tol;
+      lente.classList.toggle("achou", dentro);
+      if (dentro && !timer) timer = setTimeout(async () => {
+        terminou = true;
+        navigator.vibrate?.(200);
+        try {
+          await resolverPuzzle(pz);
+          setTimeout(() => { fecharModal(); toast("Achou! A imagem foi para os Documentos."); }, 900);
+        } catch (erro) { console.error(erro); terminou = false; toast("Não deu para concluir. Veja sua conexão."); }
+      }, 1000);
+      if (!dentro && timer) { clearTimeout(timer); timer = null; }
+    };
+    const mover = e => {
+      const r = base.getBoundingClientRect();
+      pos = { x: limitar((e.clientX - r.left) / r.width, 0, 1), y: limitar((e.clientY - r.top) / r.height, 0, 1) };
+      desenhar();
+      conferir();
+    };
+    cena.addEventListener("pointerdown", e => { cena.setPointerCapture(e.pointerId); mover(e); });
+    cena.addEventListener("pointermove", e => { if (e.buttons || e.pointerType !== "mouse") mover(e); });
+    if (base.complete) desenhar(); else base.addEventListener("load", desenhar);
+  });
+}
+
+// FRASE: digitar a frase certa com um teclado de letras (espaços e sinais já prontos)
+function abrirFrase(pz) {
+  const tem = !pz.exige || itemExigido(pz);
+  const total = pz.letrasFrase ?? 0;
+  let digitado = "", ocupado = false;
+  abrirModal(`
+    <h3>${ic("doc")} ${esc(pz.nome)}</h3>
+    <div class="terminal" id="fr-tela"${fundoTerminal(pz.fotoPz)}><div id="fr-msg">DIGITE A FRASE</div><div class="cf-resp" id="fr-dig"></div></div>
+    ${tem ? `<div class="teclado letras">${teclasLetras()}</div>` : htmlPrecisa(pz)}
+    ${botoesPuzzle}`, cx => {
+    ligarBotoesPuzzle(cx, pz);
+    const tela = $("#fr-tela", cx), msg = $("#fr-msg", cx), dig = $("#fr-dig", cx);
+    const montar = () => { let i = 0; return [...pz.fraseMolde].map(c => c === "_" ? (digitado[i++] ?? "_") : c).join(""); };
+    const mostrar = () => { dig.textContent = montar(); };
+    mostrar();
+    cx.querySelectorAll("[data-tecla]").forEach(b => b.addEventListener("click", async () => {
+      if (ocupado) return;
+      const t = b.dataset.tecla;
+      if (t !== "ok") {
+        if (t === "apagar") digitado = digitado.slice(0, -1);
+        else if (digitado.length < total) digitado += t;
+        tela.classList.remove("erro");
+        msg.textContent = "DIGITE A FRASE";
+        return mostrar();
+      }
+      if (digitado.length < total) { msg.textContent = "FALTAM " + (total - digitado.length) + " LETRAS"; return; }
+      ocupado = true;
+      if (await hashCodigo("frase:" + digitado) === pz.respostaHash) {
+        try {
+          tela.classList.add("ok");
+          msg.textContent = "CORRETO";
+          if (pz.fotoAberto) tela.style.backgroundImage = `linear-gradient(rgba(4,10,4,.5), rgba(4,10,4,.5)), url('${pz.fotoAberto}')`;
+          await resolverPuzzle(pz);
+          setTimeout(() => { fecharModal(); toast("Puzzle resolvido: " + pz.nome); }, pz.fotoAberto ? 2600 : 1400);
+        } catch (erro) { console.error(erro); ocupado = false; tela.classList.remove("ok"); toast("Não deu para concluir. Veja sua conexão."); }
+        return;
+      }
+      tela.classList.remove("erro");
+      void tela.offsetWidth;
+      tela.classList.add("erro");
+      msg.textContent = "FRASE INCORRETA";
+      navigator.vibrate?.(150);
+      ocupado = false;
+    }));
+  });
+}
+
+// DISCO DE CIFRA: abre pela mochila, a qualquer hora (não é puzzle)
+function abrirDisco(nome) {
+  let rot = 0, sel = 0;
+  abrirModal(`
+    <h3>${ic("olho")} ${esc(nome)}</h3>
+    <svg class="cf-svg" id="cf-disco" viewBox="-200 -200 400 400" role="img" aria-label="Disco de cifra">${svgDisco()}</svg>
+    <div class="cf-leitura" id="cf-ler"></div>
+    <div class="acoes" style="grid-template-columns:1fr 1fr"><button id="cf-esq">Girar para trás</button><button id="cf-dir">Girar para a frente</button></div>
+    <p class="vazio" style="padding-bottom:0">Gire até a letra da chave ficar embaixo do A. Ache a letra cifrada em um anel e leia a do outro. Toque numa letra para marcar.</p>
+    <div class="acoes"><button id="cf-fechar">Fechar</button></div>`, cx => {
+    $("#cf-fechar", cx).addEventListener("click", fecharModal);
+    const disco = $("#cf-disco", cx), P = 360 / 26;
+    const gira = () => {
+      $("#cf-int", cx).setAttribute("transform", `rotate(${rot * P})`);
+      $("#cf-par", cx).setAttribute("transform", `rotate(${sel * P})`);
+      const k = mod26(Math.round(rot));
+      $("#cf-ler", cx).textContent = `Chave ${AZ[k]}: ${AZ[sel]} vira ${AZ[mod26(k - sel)]}, e ${AZ[mod26(k - sel)]} vira ${AZ[sel]}`;
+    };
+    const passo = n => { rot = mod26(Math.round(rot) + n); gira(); };
+    $("#cf-esq", cx).addEventListener("click", () => passo(-1));
+    $("#cf-dir", cx).addEventListener("click", () => passo(1));
+    let dr = null;
+    const ang = e => { const b = disco.getBoundingClientRect(); return Math.atan2(e.clientY - b.top - b.height / 2, e.clientX - b.left - b.width / 2) * 180 / Math.PI; };
+    disco.addEventListener("pointerdown", e => { dr = { a: ang(e), d: 0, r: rot, t: e.target }; disco.setPointerCapture(e.pointerId); });
+    disco.addEventListener("pointermove", e => {
+      if (!dr) return;
+      const a = ang(e);
+      let d = a - dr.a;
+      d = ((d + 540) % 360) - 180;
+      dr.d += d; dr.a = a;
+      if (Math.abs(dr.d) > 4) { rot = dr.r + dr.d / P; gira(); }
+    });
+    const solta = () => {
+      if (!dr) return;
+      const t = dr.t;
+      if (Math.abs(dr.d) <= 4 && t.dataset?.i) { rot = dr.r; sel = t.classList.contains("ext") ? +t.dataset.i : mod26(+t.dataset.i + Math.round(rot)); }
+      rot = mod26(Math.round(rot));
+      dr = null;
+      gira();
+    };
+    disco.addEventListener("pointerup", solta);
+    disco.addEventListener("pointercancel", solta);
+    gira();
   });
 }
 
@@ -5927,7 +6137,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-27-quests";
+const VERSAO_APP = "2026-12-27-luneta";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
