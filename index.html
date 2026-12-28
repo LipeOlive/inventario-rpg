@@ -395,6 +395,11 @@
   .modal-caixa .apresentacao .foto-grande { max-height: 60vh; }
   .apresentacao .sem-foto { padding: 24px 0; color: var(--titulo); }
   .apresentacao .sem-foto .ico { width: 96px; height: 96px; }
+  .modal-caixa .apresentacao.com-loja .foto-grande { max-height: 30vh; }
+  .loja { text-align: left; margin-top: 12px; }
+  .loja .saldo { color: var(--mutado); margin: 6px 0; }
+  .loja .monstro.esgotado { opacity: .45; }
+  .loja .monstro .preco { font-family: var(--fonte-titulo); font-size: 1.15rem; color: var(--destaque-texto); white-space: nowrap; }
   .conexao { display: flex; gap: 6px; align-items: center; }
   .conexao button { padding: 6px 12px; }
   .conexao b { min-width: 2.2ch; text-align: center; font-family: var(--fonte-titulo); font-size: 1.3rem; font-weight: 500; }
@@ -775,6 +780,75 @@ const htmlFoto = (foto, classe = "foto", icone = "caixa") =>
 // chamada de novo SEMPRE que o dado mudar. É isso que faz o celular do
 // jogador atualizar sozinho quando o mestre envia algo.
 // =====================================================================
+
+// =====================================================================
+// LOJA DO MERCANTE — regras que os dois bancos usam
+// ---------------------------------------------------------------------
+// mesas/{mesa}/lojas/{npcId}: nome, aberta, ajuste (%), paga (%), tabela
+//   (preço de cada item no acervo) e ultimo (aviso para o mestre).
+// mesas/{mesa}/lojas/{npcId}/itens/{itemId}: { item (cópia), qtd }.
+// Comprar e vender rodam numa TRANSAÇÃO: o servidor confere estoque e
+// saldo na hora de gravar. Se dois jogadores tocam no último item ao
+// mesmo tempo, só um leva; o outro recebe "Esgotado".
+// =====================================================================
+class ErroLoja extends Error {}
+const precoLoja = (L, itemId) => { const p = L?.tabela?.[itemId]; return p > 0 ? Math.max(1, Math.round(p * (1 + (L.ajuste ?? 0) / 100))) : null; };
+const pagaLoja = (L, itemId) => { const p = L?.tabela?.[itemId]; return p > 0 ? Math.round(p * (L.paga ?? 100) / 100) : null; };
+function checarCompra(L, s, saldo, qtd, itemId) {
+  if (!L?.aberta) throw new ErroLoja("A loja fechou.");
+  if (!s || s.qtd <= 0) throw new ErroLoja("Esgotado.");
+  if (s.qtd < qtd) throw new ErroLoja("Só restam " + s.qtd + ".");
+  const preco = precoLoja(L, itemId);
+  if (preco == null) throw new ErroLoja("Item sem preço.");
+  const total = preco * qtd;
+  if (saldo < total) throw new ErroLoja("Créditos insuficientes: custa " + total + ", você tem " + saldo + ".");
+  return { total, motivo: "Comprou " + qtd + "× " + s.item.nome + " de " + L.nome, aviso: n => n + " comprou " + qtd + "× " + s.item.nome + " por " + total + " cr" };
+}
+function checarVenda(L, e, qtd) {
+  if (!L?.aberta) throw new ErroLoja("A loja fechou.");
+  if (!e || e.qtd < qtd) throw new ErroLoja("Você não tem tantos.");
+  if (e.equipado) throw new ErroLoja("Desequipe antes de vender.");
+  const unit = pagaLoja(L, e.itemId);
+  if (unit == null) throw new ErroLoja("O mercante não compra isso.");
+  const { itemId, qtd: _q, equipado, ...item } = e;
+  const total = unit * qtd;
+  return { total, item, motivo: "Vendeu " + qtd + "× " + e.nome + " para " + L.nome, aviso: n => n + " vendeu " + qtd + "× " + e.nome + " por " + total + " cr" };
+}
+
+// OFICINA DO ARMEIRO: instala 1 acessório por arma, ou tira (pago: devolve;
+// de graça: o acessório se perde). A arma com acessório vira um item
+// próprio na mochila ("Pistola (Mira)", id arma~acessório), porque deixa
+// de ser igual às outras pistolas.
+function planoOficina(L, saldo, modo, a, b, pagar) {
+  if (!L?.aberta) throw new ErroLoja("A loja fechou.");
+  if (!L.oficina?.ativa) throw new ErroLoja("Este NPC não mexe em armas.");
+  if (!a || a.qtd < 1 || a.categoria !== "arma") throw new ErroLoja("Arma não encontrada na mochila.");
+  const { itemId: aId, qtd: _qa, equipado: _ea, ...arma } = a;
+  if (modo === "instalar") {
+    if (arma.acessorio) throw new ErroLoja("Esta arma já tem acessório. Tire antes.");
+    if (!b || b.qtd < 1 || !b.acessorioArma) throw new ErroLoja("Acessório não encontrado na mochila.");
+    const serve = b.acessorioArma.serve ?? "ambas";
+    if (serve !== "ambas" && serve !== arma.tipo) throw new ErroLoja(b.nome + " não serve nesta arma.");
+    const custo = L.oficina.instalar ?? 50;
+    if (saldo < custo) throw new ErroLoja("Créditos insuficientes: custa " + custo + ", você tem " + saldo + ".");
+    const { itemId: bId, qtd: _qb, equipado: _eb, ...ac } = b;
+    const novo = { ...arma, nome: arma.nome + " (" + ac.nome + ")", nomeBase: arma.nome, base: aId, pesoBase: arma.peso ?? 0,
+      peso: Math.round(((arma.peso ?? 0) + (ac.peso ?? 0)) * 1000) / 1000, acessorio: { itemId: bId, ...ac } };
+    return { custo, tirar: [[aId, a.qtd], [bId, b.qtd]], por: [[aId + "~" + bId, novo]],
+      motivo: "Armeiro " + L.nome + ": " + ac.nome + " em " + arma.nome,
+      aviso: n => n + " pôs " + ac.nome + " em " + arma.nome + " (" + custo + " cr)" };
+  }
+  if (!arma.acessorio) throw new ErroLoja("Esta arma não tem acessório.");
+  const { acessorio, nomeBase, base, pesoBase, ...resto } = arma;
+  const custo = pagar ? (L.oficina.tirar ?? 25) : 0;
+  if (saldo < custo) throw new ErroLoja("Créditos insuficientes: custa " + custo + ", você tem " + saldo + ".");
+  const { itemId: acId, ...ac } = acessorio;
+  const por = [[base, { ...resto, nome: nomeBase, peso: pesoBase }]];
+  if (pagar) por.push([acId, ac]);
+  return { custo, tirar: [[aId, a.qtd]], por,
+    motivo: "Armeiro " + L.nome + ": tirou " + ac.nome + " de " + nomeBase,
+    aviso: n => n + (pagar ? " tirou " + ac.nome + " de " + nomeBase + " (" + custo + " cr)" : " arrancou " + ac.nome + " de " + nomeBase + " (destruído)") };
+}
 
 function criarBancoLocal() {
   const CHAVE = "inventario-rpg-demo";
@@ -1171,6 +1245,70 @@ function criarBancoLocal() {
       gravar(b);
     },
 
+    // --- Loja do mercante ---
+    ouvirLojas: (m, cb) =>
+      ouvir(b => Object.entries(mesa(b, m).lojas ?? {}).map(([id, d]) => { const { itens, ...resto } = d; return { id, ...resto }; }), cb),
+    ouvirItensLoja: (m, id, cb) =>
+      ouvir(b => Object.entries(mesa(b, m).lojas?.[id]?.itens ?? {}).map(([itemId, d]) => ({ itemId, ...d })), cb),
+    async salvarLoja(m, id, campos) {
+      const b = lerBanco(), ms = mesa(b, m);
+      Object.assign(((ms.lojas ??= {})[id] ??= { itens: {} }), campos);
+      gravar(b);
+    },
+    async definirEstoque(m, id, itemId, dados) {
+      const b = lerBanco(), L = mesa(b, m).lojas?.[id];
+      if (!L) return;
+      L.itens ??= {};
+      if (dados) L.itens[itemId] = dados; else delete L.itens[itemId];
+      gravar(b);
+    },
+    async mudarEstoque(m, id, itemId, delta) {
+      const b = lerBanco(), s = mesa(b, m).lojas?.[id]?.itens?.[itemId];
+      if (s) { s.qtd = Math.max(0, s.qtd + delta); gravar(b); }
+    },
+    async comprarNaLoja(m, lojaId, jog, itemId, qtd, nomeJog) {
+      const b = lerBanco(), ms = mesa(b, m), L = ms.lojas?.[lojaId], j = ms.jogadores[jog], s = L?.itens?.[itemId];
+      const r = checarCompra(L, s, j?.creditos ?? 0, qtd, itemId);
+      s.qtd -= qtd;
+      j.creditos = (j.creditos ?? 0) - r.total;
+      j.inventario ??= {};
+      const e = (j.inventario[itemId] ??= { qtd: 0 });
+      Object.assign(e, s.item);
+      e.qtd += qtd;
+      (j.extrato ??= []).push({ valor: -r.total, motivo: r.motivo, por: nomeJog, quando: Date.now() });
+      L.ultimo = { texto: r.aviso(nomeJog), em: Date.now() };
+      gravar(b);
+      return r.total;
+    },
+    async oficinaArmas(m, lojaId, jog, modo, armaId, acId, pagar, nomeJog) {
+      const b = lerBanco(), ms = mesa(b, m), L = ms.lojas?.[lojaId], j = ms.jogadores[jog], inv = (j.inventario ??= {});
+      const ent = id => id && inv[id] ? { itemId: id, ...inv[id] } : null;
+      const r = planoOficina(L, j.creditos ?? 0, modo, ent(armaId), ent(acId), pagar);
+      for (const [id] of r.tirar) { inv[id].qtd -= 1; if (inv[id].qtd <= 0) delete inv[id]; }
+      for (const [id, d] of r.por) { const e = (inv[id] ??= { qtd: 0 }); Object.assign(e, d); e.qtd += 1; }
+      if (r.custo) {
+        j.creditos = (j.creditos ?? 0) - r.custo;
+        (j.extrato ??= []).push({ valor: -r.custo, motivo: r.motivo, por: nomeJog, quando: Date.now() });
+      }
+      L.ultimo = { texto: r.aviso(nomeJog), em: Date.now() };
+      gravar(b);
+      return r.custo;
+    },
+    async venderNaLoja(m, lojaId, jog, itemId, qtd, nomeJog) {
+      const b = lerBanco(), ms = mesa(b, m), L = ms.lojas?.[lojaId], j = ms.jogadores[jog], e = j?.inventario?.[itemId];
+      const r = checarVenda(L, e && { itemId, ...e }, qtd);
+      e.qtd -= qtd;
+      if (e.qtd <= 0) delete j.inventario[itemId];
+      L.itens ??= {};
+      const s = (L.itens[itemId] ??= { item: r.item, qtd: 0 });
+      s.qtd += qtd;
+      j.creditos = (j.creditos ?? 0) + r.total;
+      (j.extrato ??= []).push({ valor: r.total, motivo: r.motivo, por: nomeJog, quando: Date.now() });
+      L.ultimo = { texto: r.aviso(nomeJog), em: Date.now() };
+      gravar(b);
+      return r.total;
+    },
+
     async alterarQtd(m, id, itemId, delta) {
       const b = lerBanco(), inv = mesa(b, m).jogadores[id]?.inventario;
       if (!inv?.[itemId]) return;
@@ -1420,6 +1558,57 @@ async function criarBancoFirebase() {
       return (qtdAtual + delta <= 0) ? fs.deleteDoc(r) : fs.updateDoc(r, { qtd: fs.increment(delta) });
     },
 
+    // --- Loja do mercante: mesas/{mesa}/lojas/{npcId} e .../itens/{itemId} ---
+    ouvirLojas: (m, cb) =>
+      fs.onSnapshot(col(m, "lojas"), snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))), erro),
+    ouvirItensLoja: (m, id, cb) =>
+      fs.onSnapshot(col(m, "lojas", id, "itens"), snap => cb(snap.docs.map(d => ({ itemId: d.id, ...d.data() }))), erro),
+    // mergeFields: troca só os campos enviados (a tabela de preços vai inteira)
+    salvarLoja: (m, id, campos) => fs.setDoc(ref(m, "lojas", id), campos, { mergeFields: Object.keys(campos) }),
+    definirEstoque: (m, id, itemId, dados) =>
+      dados ? fs.setDoc(ref(m, "lojas", id, "itens", itemId), dados) : fs.deleteDoc(ref(m, "lojas", id, "itens", itemId)),
+    mudarEstoque: (m, id, itemId, delta) => fs.updateDoc(ref(m, "lojas", id, "itens", itemId), { qtd: fs.increment(delta) }),
+    // Transação: lê loja, estoque e saldo, confere tudo e só então grava
+    comprarNaLoja: (m, lojaId, jog, itemId, qtd, nomeJog) => fs.runTransaction(db, async t => {
+      const rl = ref(m, "lojas", lojaId), ri = ref(m, "lojas", lojaId, "itens", itemId), rj = ref(m, "jogadores", jog);
+      const sl = await t.get(rl), si = await t.get(ri), sj = await t.get(rj);
+      const s = si.exists() ? si.data() : null;
+      const r = checarCompra(sl.exists() ? sl.data() : null, s, sj.data()?.creditos ?? 0, qtd, itemId);
+      t.update(ri, { qtd: s.qtd - qtd });
+      t.set(rj, { creditos: fs.increment(-r.total) }, { merge: true });
+      t.set(ref(m, "jogadores", jog, "inventario", itemId), { ...s.item, qtd: fs.increment(qtd) }, { merge: true });
+      t.set(fs.doc(col(m, "jogadores", jog, "extrato")), { valor: -r.total, motivo: r.motivo, por: nomeJog, quando: fs.serverTimestamp() });
+      t.update(rl, { ultimo: { texto: r.aviso(nomeJog), em: Date.now() } });
+      return r.total;
+    }),
+    oficinaArmas: (m, lojaId, jog, modo, armaId, acId, pagar, nomeJog) => fs.runTransaction(db, async t => {
+      const inv = id => ref(m, "jogadores", jog, "inventario", id);
+      const rl = ref(m, "lojas", lojaId), rj = ref(m, "jogadores", jog);
+      const sl = await t.get(rl), sj = await t.get(rj), sa = await t.get(inv(armaId)), sb = acId ? await t.get(inv(acId)) : null;
+      const ent = (s, id) => s?.exists() ? { itemId: id, ...s.data() } : null;
+      const r = planoOficina(sl.exists() ? sl.data() : null, sj.data()?.creditos ?? 0, modo, ent(sa, armaId), ent(sb, acId), pagar);
+      for (const [id, q] of r.tirar) { if (q - 1 <= 0) t.delete(inv(id)); else t.update(inv(id), { qtd: q - 1 }); }
+      for (const [id, d] of r.por) t.set(inv(id), { ...d, qtd: fs.increment(1) }, { merge: true });
+      if (r.custo) {
+        t.set(rj, { creditos: fs.increment(-r.custo) }, { merge: true });
+        t.set(fs.doc(col(m, "jogadores", jog, "extrato")), { valor: -r.custo, motivo: r.motivo, por: nomeJog, quando: fs.serverTimestamp() });
+      }
+      t.update(rl, { ultimo: { texto: r.aviso(nomeJog), em: Date.now() } });
+      return r.custo;
+    }),
+    venderNaLoja: (m, lojaId, jog, itemId, qtd, nomeJog) => fs.runTransaction(db, async t => {
+      const rl = ref(m, "lojas", lojaId), ri = ref(m, "lojas", lojaId, "itens", itemId), re = ref(m, "jogadores", jog, "inventario", itemId);
+      const sl = await t.get(rl), si = await t.get(ri), se = await t.get(re);
+      const e = se.exists() ? { itemId, ...se.data() } : null;
+      const r = checarVenda(sl.exists() ? sl.data() : null, e, qtd);
+      if (e.qtd - qtd <= 0) t.delete(re); else t.update(re, { qtd: e.qtd - qtd });
+      t.set(ri, si.exists() ? { ...si.data(), qtd: si.data().qtd + qtd } : { item: r.item, qtd });
+      t.set(ref(m, "jogadores", jog), { creditos: fs.increment(r.total) }, { merge: true });
+      t.set(fs.doc(col(m, "jogadores", jog, "extrato")), { valor: r.total, motivo: r.motivo, por: nomeJog, quando: fs.serverTimestamp() });
+      t.update(rl, { ultimo: { texto: r.aviso(nomeJog), em: Date.now() } });
+      return r.total;
+    }),
+
     alterarQtd(m, id, itemId, delta, qtdAtual) {
       const r = ref(m, "jogadores", id, "inventario", itemId);
       return (qtdAtual + delta <= 0) ? fs.deleteDoc(r) : fs.updateDoc(r, { qtd: fs.increment(delta) });
@@ -1464,7 +1653,11 @@ const estado = {
   receitasAcervo: null,        // (mestre) receitas do acervo (null = ainda carregando)
   receitasMesa: null,          // receitas copiadas para esta mesa
   pedidos: [],                 // (mestre) pedidos de crafting da mesa
-  meusPedidos: []              // (jogador) meus pedidos esperando o mestre
+  meusPedidos: [],             // (jogador) meus pedidos esperando o mestre
+  lojas: [],                   // lojas de mercantes desta mesa
+  itensLoja: {},               // { npcId: [ { itemId, item, qtd } ] }
+  abaLoja: "comprar",          // (jogador) aba aberta na loja
+  acervoPronto: new Set()      // (mestre) gavetas do acervo que já chegaram
 };
 
 let banco, modoDemo = false;
@@ -1634,6 +1827,17 @@ function iniciarMestre() {
     renderAcampamentoMestre();
     renderLadoALado();
   }));
+
+  // Lojas: avisa cada compra e venda; mantém preços iguais ao acervo
+  let lojasVistas = null;
+  ouvirLojasDaMesa(() => {
+    if (lojasVistas) for (const l of estado.lojas)
+      if (l.ultimo?.em && lojasVistas.get(l.id) !== l.ultimo.em) toast(l.ultimo.texto);
+    lojasVistas = new Map(estado.lojas.map(l => [l.id, l.ultimo?.em]));
+    sincronizarLojas();
+    atualizarMontarLoja();
+    if ($("#modal-caixa [data-npc-modal]")) atualizarNpcAberto();
+  });
 
   // Combate: o documento do combate atual (ou null, se não houver)
   estado.pararDeOuvir.push(banco.ouvirCombate(estado.mesaId, c => {
@@ -2708,6 +2912,10 @@ const textoUso = (u, racao) => [u && "utilizável", u?.cura && "recupera " + u.c
 const ehCura = t => /^\d+$/.test(t) || /^\d+d\d+([+-]\d+)?$/i.test(t);
 const DADOS = [4, 6, 8, 10, 12, 20];
 // { qtd: 2, dado: 6, bonus: 1 } → "2d6+1"
+const NOMES_SERVE = { ambas: "qualquer arma", fogo: "arma de fogo", branca: "arma branca" };
+const textoAcessorio = a => !a ? "" : ["acessório de " + NOMES_SERVE[a.serve ?? "ambas"], a.ataque ? sinal(a.ataque) + " ataque" : "", a.dano ? sinal(a.dano) + " dano" : "", a.efeito].filter(Boolean).join(" · ");
+const textoComAcessorio = ac => ["Com " + ac.nome, ac.acessorioArma?.ataque ? sinal(ac.acessorioArma.ataque) + " ataque" : "",
+  ac.acessorioArma?.dano ? sinal(ac.acessorioArma.dano) + " dano" : "", ac.acessorioArma?.efeito].filter(Boolean).join(" · ");
 const textoDano = d => !d ? "" : d.qtd + "d" + d.dado + (d.bonus > 0 ? "+" + d.bonus : d.bonus < 0 ? String(d.bonus) : "");
 
 // Liga (ou desliga, com null) o acervo neste aparelho e passa a ouvir as 4 gavetas
@@ -2717,13 +2925,14 @@ function usarAcervo(codigo) {
   estado.pararMonstros?.();
   estado.pararMonstros = null;
   estado.monstros = []; estado.armas = []; estado.equipamentos = []; estado.documentosAcervo = [];
+  estado.acervoPronto = new Set();
   estado.npcs = []; estado.conexoes = {}; estado.receitasAcervo = null; estado.titulosAcervo = []; estado.puzzlesAcervo = []; estado.estadosAcervo = []; estado.questsAcervo = [];
   if (estado.acervo) {
     const porNome = lista => lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     const paradas = [
       banco.ouvirMonstros(estado.acervo, l => { estado.monstros = porNome(l); renderAcervo(); }),
-      banco.ouvirAcervo(estado.acervo, "armas", l => { estado.armas = porNome(l); renderAcervo(); }),
-      banco.ouvirAcervo(estado.acervo, "equipamentos", l => { estado.equipamentos = porNome(l); renderAcervo(); }),
+      banco.ouvirAcervo(estado.acervo, "armas", l => { estado.armas = porNome(l); estado.acervoPronto.add("armas"); sincronizarLojas(); renderAcervo(); }),
+      banco.ouvirAcervo(estado.acervo, "equipamentos", l => { estado.equipamentos = porNome(l); estado.acervoPronto.add("equipamentos"); sincronizarLojas(); renderAcervo(); }),
       banco.ouvirAcervo(estado.acervo, "documentos", l => { estado.documentosAcervo = porNome(l); renderAcervo(); }),
       banco.ouvirAcervo(estado.acervo, "npcs", l => { estado.npcs = porNome(l); sincronizarNpcs(); renderAcervo(); atualizarNpcAberto(); }),
       banco.ouvirAcervo(estado.acervo, "receitas", l => { estado.receitasAcervo = porNome(l); sincronizarReceitas(); renderAcervo(); }),
@@ -2774,7 +2983,7 @@ function resumoItem(gaveta, it) {
     return [TAMANHOS[it.tamanho], it.tipo === "fogo" ? "De fogo" : "Branca", textoDano(it.dano), kg(it.peso), mun && "usa " + mun, preco].filter(Boolean).join(" · ");
   }
   if (gaveta === "equipamentos") return [kg(it.peso), it.craft && "material de craft", it.ferramenta && "ferramenta",
-    ehCorpo(it) && NOMES_VAGA[it.encaixe].toLowerCase(), it.carga > 0 && "+" + kg(it.carga) + " de carga", it.disco && "disco de cifra", textoArmadura(it.armadura), textoBonus(it.bonus), textoUso(it.uso, it.racao),
+    ehCorpo(it) && NOMES_VAGA[it.encaixe].toLowerCase(), it.carga > 0 && "+" + kg(it.carga) + " de carga", it.disco && "disco de cifra", textoAcessorio(it.acessorioArma), textoArmadura(it.armadura), textoBonus(it.bonus), textoUso(it.uso, it.racao),
     it.coletaCom && "coletado com " + it.coletaCom.nome + " (máx. " + (it.coletaMax ?? 5) + ")", preco].filter(Boolean).join(" · ");
   if (gaveta === "receitas") return textoReceita(it);
   if (gaveta === "titulos") return textoTitulo(it);
@@ -2826,12 +3035,13 @@ function htmlGaveta(gaveta) {
 // GRUPOS AUTOMÁTICOS: o próprio item diz o que é (vaga, ferramenta, usado em
 // puzzle, utilizável...). Cada item cai no primeiro grupo que combinar.
 // O campo opcional "Grupo" do item passa por cima disso.
-const GRUPOS_EQ = [["vestiveis", "Vestíveis"], ["ferramentas", "Ferramentas"], ["municao", "Munição"], ["puzzle", "Chaves e itens de puzzle"],
+const GRUPOS_EQ = [["vestiveis", "Vestíveis"], ["ferramentas", "Ferramentas"], ["acessorios", "Acessórios de arma"], ["municao", "Munição"], ["puzzle", "Chaves e itens de puzzle"],
   ["consumo", "Comida e remédio"], ["coletaveis", "Coletáveis"], ["craft", "Material de craft"], ["outros", "Outros"]];
 const GRUPOS_AR = [["fogo", "Armas de fogo"], ["branca", "Armas brancas"]];
 function grupoAcervo(gaveta, it) {
   if (gaveta === "armas") return it.tipo === "fogo" ? "fogo" : "branca";
   if (it.grupo && GRUPOS_EQ.some(([k]) => k === it.grupo)) return it.grupo;
+  if (it.acessorioArma) return "acessorios";
   if (ehCorpo(it)) return "vestiveis";
   if (it.ferramenta || it.disco) return "ferramentas";
   if ((estado.armas ?? []).some(a => a.municaoId === it.id)) return "municao";
@@ -3111,6 +3321,15 @@ function modalEquipamento(eq) {
       </div>
       <label class="check"><input id="eq-craft" type="checkbox" ${eq?.craft ? "checked" : ""}> Material de craft</label>
       <label class="check"><input id="eq-disco" type="checkbox" ${eq?.disco ? "checked" : ""}> Disco de cifra (na mochila, o botão Abrir disco mostra o disco)</label>
+      <label class="check"><input id="eq-acarma" type="checkbox" ${eq?.acessorioArma ? "checked" : ""}> Acessório de arma (o armeiro instala; 1 por arma)</label>
+      <div id="eq-acarma-op">
+        <label>Serve em <select id="eq-ac-serve">${Object.entries(NOMES_SERVE).map(([v, t]) => `<option value="${v}" ${(eq?.acessorioArma?.serve ?? "ambas") === v ? "selected" : ""}>${t[0].toUpperCase() + t.slice(1)}</option>`).join("")}</select></label>
+        <div class="grade-2">
+          <label style="margin:0">Bônus de ataque <input id="eq-ac-atq" type="text" placeholder="ex.: +1" value="${eq?.acessorioArma?.ataque ? sinal(eq.acessorioArma.ataque) : ""}"></label>
+          <label style="margin:0">Bônus de dano <input id="eq-ac-dano" type="text" placeholder="ex.: +1" value="${eq?.acessorioArma?.dano ? sinal(eq.acessorioArma.dano) : ""}"></label>
+        </div>
+        <label>Efeito (opcional) <input id="eq-ac-efeito" maxlength="120" placeholder="ex.: o tiro não atrai zumbis num raio de 30 m" value="${esc(eq?.acessorioArma?.efeito ?? "")}"></label>
+      </div>
       <label>Grupo no acervo <select id="eq-grupo"><option value="">Automático</option>${GRUPOS_EQ.map(([k, t]) => `<option value="${k}" ${eq?.grupo === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <label>Onde se usa <select id="eq-encaixe">${Object.entries(ENCAIXES).map(([v, t]) => `<option value="${v}" ${v === enc ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <div data-eq="corpo">
@@ -3151,7 +3370,9 @@ function modalEquipamento(eq) {
         caixa.querySelectorAll("[data-eq]").forEach(d => d.classList.toggle("oculto",
           !(d.dataset.eq === v || (d.dataset.eq === "corpo" && VAGAS_CORPO.includes(v)))));
         $("#eq-uso-op", caixa).classList.toggle("oculto", !$("#eq-uso", caixa).checked);
+        $("#eq-acarma-op", caixa).classList.toggle("oculto", !$("#eq-acarma", caixa).checked);
       };
+      $("#eq-acarma", caixa).addEventListener("change", mostrar);
       $("#eq-encaixe", caixa).addEventListener("change", mostrar);
       $("#eq-uso", caixa).addEventListener("change", mostrar);
       mostrar();
@@ -3182,8 +3403,15 @@ function modalEquipamento(eq) {
       if (Number.isNaN(preco)) return "Preço inválido.";
       const ferr = estado.equipamentos.find(x => x.id === valorDe(caixa, "#eq-coleta"));
       const max = parseInt(valorDe(caixa, "#eq-coleta-max"), 10);
+      let acessorioArma = null;
+      if ($("#eq-acarma", caixa).checked) {
+        const atq = lerBonusAtaque(valorDe(caixa, "#eq-ac-atq")), dano = lerBonusAtaque(valorDe(caixa, "#eq-ac-dano"));
+        if (Number.isNaN(atq) || Math.abs(atq ?? 0) > 5) return "Bônus de ataque do acessório inválido (use de -5 a +5).";
+        if (Number.isNaN(dano) || Math.abs(dano ?? 0) > 5) return "Bônus de dano do acessório inválido (use de -5 a +5).";
+        acessorioArma = { serve: valorDe(caixa, "#eq-ac-serve"), ataque: atq ?? 0, dano: dano ?? 0, efeito: valorDe(caixa, "#eq-ac-efeito").trim() };
+      }
       if (ferr && !(max > 0)) return "Máximo na mochila inválido.";
-      return { nome, peso, preco, grupo: valorDe(caixa, "#eq-grupo"), craft: $("#eq-craft", caixa).checked, disco: $("#eq-disco", caixa).checked, encaixe, ferramenta: encaixe === "ferramenta",
+      return { nome, peso, preco, grupo: valorDe(caixa, "#eq-grupo"), craft: $("#eq-craft", caixa).checked, disco: $("#eq-disco", caixa).checked, acessorioArma, encaixe, ferramenta: encaixe === "ferramenta",
         bonus: corpo ? { mods, ca, resistencias: ATRIBUTOS.filter(a => $(`[data-eq-res="${a}"]`, caixa).checked),
           pericias: PERICIAS.map(([n]) => n).filter(n => $(`[data-eq-per="${n}"]`, caixa).checked) } : null,
         carga: corpo ? carga : 0,
@@ -3276,6 +3504,270 @@ function modalNpc(npc) {
   });
 }
 
+// =====================================================================
+// LOJA DO MERCANTE — tela do mestre e do jogador
+// =====================================================================
+const lojaDe = id => estado.lojas.find(l => l.id === id);
+// Preço de cada arma e equipamento do acervo (o jogador não lê o acervo)
+function tabelaPrecos() {
+  const t = {};
+  for (const it of [...estado.armas, ...estado.equipamentos]) { const p = parseInt(it.preco, 10); if (p > 0) t[it.id] = p; }
+  return t;
+}
+const canonTabela = t => JSON.stringify(Object.entries(t ?? {}).sort());
+// Mestre: mantém nome e preços das lojas iguais ao acervo
+function sincronizarLojas() {
+  if (estado.papel !== "mestre" || !estado.mesaId) return;
+  if (!estado.acervoPronto.has("armas") || !estado.acervoPronto.has("equipamentos")) return;
+  const t = tabelaPrecos();
+  for (const l of estado.lojas) {
+    const npc = estado.npcs.find(n => n.id === l.id), campos = {};
+    if (canonTabela(l.tabela) !== canonTabela(t)) campos.tabela = t;
+    if (npc && npc.nome !== l.nome) campos.nome = npc.nome;
+    if (Object.keys(campos).length) banco.salvarLoja(estado.mesaId, l.id, campos);
+  }
+}
+// Ouve as lojas e o estoque de cada uma
+function ouvirLojasDaMesa(aoMudar) {
+  const subs = new Map();
+  estado.lojas = []; estado.itensLoja = {};
+  const parar = banco.ouvirLojas(estado.mesaId, lojas => {
+    estado.lojas = lojas;
+    for (const l of lojas) if (!subs.has(l.id)) {
+      subs.set(l.id, null);
+      subs.set(l.id, banco.ouvirItensLoja(estado.mesaId, l.id, itens => {
+        estado.itensLoja[l.id] = itens.sort((a, b) => a.item.nome.localeCompare(b.item.nome, "pt-BR"));
+        aoMudar();
+      }));
+    }
+    for (const [id, f] of subs) if (!lojas.some(l => l.id === id)) { f?.(); subs.delete(id); delete estado.itensLoja[id]; }
+    aoMudar();
+  });
+  estado.pararDeOuvir.push(() => { parar(); subs.forEach(f => f?.()); });
+}
+
+// Mestre: montar a loja (ajuste, quanto paga, estoque)
+function modalMontarLoja(npcId) {
+  const L = lojaDe(npcId), npc = estado.npcs.find(n => n.id === npcId);
+  if (!L) return modalVerNpc(npcId, true);
+  const itens = estado.itensLoja[npcId] ?? [];
+  const naLoja = new Set(itens.map(s => s.itemId));
+  const opcoes = [["armas", estado.armas], ["equipamentos", estado.equipamentos]].flatMap(([g, l]) =>
+    l.filter(it => parseInt(it.preco, 10) > 0 && !naLoja.has(it.id)).map(it => ({ g, it })));
+  abrirModal(`
+    <div data-loja-montar="${esc(npcId)}" hidden></div>
+    <h3>Loja de ${esc(npc?.nome ?? L.nome)}</h3>
+    <div style="color:var(--mutado)">${L.aberta ? "Aberta: quem conhece o NPC vê a loja" : "Fechada: os jogadores não veem"}</div>
+    <div class="grade-2">
+      <label style="margin:0">Ajuste do preço (%) <input id="lj-ajuste" type="text" inputmode="numeric" placeholder="0" value="${L.ajuste ? sinal(L.ajuste) : ""}"></label>
+      <label style="margin:0">Paga na venda (%) <input id="lj-paga" type="text" inputmode="numeric" placeholder="100" value="${L.paga ?? 100}"></label>
+    </div>
+    <p class="vazio" style="padding:4px 0">Ajuste: +50 cobra 50% a mais, −20 cobra 20% a menos. Paga: quanto do preço do acervo ele dá quando o jogador vende.</p>
+    <label class="check"><input id="lj-ofic" type="checkbox" ${L.oficina?.ativa ? "checked" : ""}> Armeiro: instala e tira acessórios de arma</label>
+    <div class="grade-2 ${L.oficina?.ativa ? "" : "oculto"}" id="lj-ofic-op">
+      <label style="margin:0">Instalar (créditos) <input id="lj-inst" type="text" inputmode="numeric" value="${L.oficina?.instalar ?? 50}"></label>
+      <label style="margin:0">Tirar e devolver (créditos) <input id="lj-tirar" type="text" inputmode="numeric" value="${L.oficina?.tirar ?? 25}"></label>
+    </div>
+    <div class="titulo-linha"><h3 style="margin:10px 0 6px; font-size:1.05rem">Estoque</h3></div>
+    ${itens.length ? itens.map(s => {
+      const p = precoLoja(L, s.itemId);
+      return `<div class="mini"><span>${esc(s.item.nome)} <span style="color:var(--mutado)">· ${p != null ? p + " cr" : "sem preço no acervo"}</span></span>
+        <span class="conexao"><button data-est="${esc(s.itemId)}" data-delta="-1" ${s.qtd <= 0 ? "disabled" : ""}>−</button><b>${s.qtd}</b>
+        <button data-est="${esc(s.itemId)}" data-delta="1">+</button>
+        <button data-tirar="${esc(s.itemId)}" title="Tirar da loja" aria-label="Tirar da loja">${ic("x")}</button></span></div>`;
+    }).join("") : `<p class="vazio">Nada à venda ainda.</p>`}
+    ${opcoes.length ? `<label>Pôr na loja <select id="lj-add">${opcoes.map(({ g, it }) =>
+      `<option value="${g}|${esc(it.id)}">${esc(it.nome)} (${parseInt(it.preco, 10)} cr)</option>`).join("")}</select></label>
+      <div class="grade-2"><label style="margin:0">Quantidade <input id="lj-addqtd" type="text" inputmode="numeric" value="1"></label>
+      <button id="lj-por" style="align-self:end">Pôr na loja</button></div>`
+      : `<p class="vazio">Só entram armas e equipamentos com preço no acervo.</p>`}
+    <div class="acoes" style="grid-template-columns:1fr 1fr">
+      <button id="lj-abrir" class="${L.aberta ? "" : "primario"}">${L.aberta ? "Fechar loja" : "Abrir loja"}</button>
+      <button id="lj-voltar">Voltar</button>
+    </div>`, cx => {
+    const salvarNum = (sel, campo, padrao) => $(sel, cx).addEventListener("change", e => {
+      const v = parseInt(String(e.target.value).replace("−", "-"), 10);
+      banco.salvarLoja(estado.mesaId, npcId, { [campo]: Number.isNaN(v) ? padrao : Math.max(-90, Math.min(campo === "paga" ? 500 : 900, v)) });
+    });
+    salvarNum("#lj-ajuste", "ajuste", 0);
+    salvarNum("#lj-paga", "paga", 100);
+    cx.querySelectorAll("[data-est]").forEach(b => b.addEventListener("click", () =>
+      banco.mudarEstoque(estado.mesaId, npcId, b.dataset.est, Number(b.dataset.delta))));
+    cx.querySelectorAll("[data-tirar]").forEach(b => b.addEventListener("click", () => {
+      if (!b.dataset.confirmado) { b.dataset.confirmado = "1"; b.textContent = "Tirar?"; return; }
+      banco.definirEstoque(estado.mesaId, npcId, b.dataset.tirar, null);
+    }));
+    $("#lj-por", cx)?.addEventListener("click", () => {
+      const [g, id] = $("#lj-add", cx).value.split("|"), q = parseInt($("#lj-addqtd", cx).value, 10);
+      if (!(q > 0)) return toast("Quantidade inválida.");
+      const it = (g === "armas" ? estado.armas : estado.equipamentos).find(x => x.id === id);
+      if (it) banco.definirEstoque(estado.mesaId, npcId, id, { item: copiaParaMochila(g, it), qtd: q });
+    });
+    $("#lj-abrir", cx).addEventListener("click", () => banco.salvarLoja(estado.mesaId, npcId, { aberta: !L.aberta }));
+    const salvarOficina = () => {
+      const n = (sel, padrao) => { const v = parseInt($(sel, cx).value, 10); return v >= 0 ? v : padrao; };
+      banco.salvarLoja(estado.mesaId, npcId, { oficina: { ativa: $("#lj-ofic", cx).checked, instalar: n("#lj-inst", 50), tirar: n("#lj-tirar", 25) } });
+    };
+    ["#lj-ofic", "#lj-inst", "#lj-tirar"].forEach(s => $(s, cx).addEventListener("change", salvarOficina));
+    $("#lj-voltar", cx).addEventListener("click", () => modalVerNpc(npcId, true));
+  });
+}
+// Redesenha a janela da loja do mestre (se aberta e ninguém digitando)
+function atualizarMontarLoja() {
+  const marca = $("#modal-caixa [data-loja-montar]");
+  if (!marca || $("#modal").classList.contains("oculto")) return;
+  // Guarda o que está sendo digitado e onde está o cursor, redesenha e devolve
+  const caixa = $("#modal-caixa"), valores = {}, foco = caixa.contains(document.activeElement) ? document.activeElement.id : null;
+  caixa.querySelectorAll("input[id], select[id]").forEach(el => valores[el.id] = el.value);
+  modalMontarLoja(marca.dataset.lojaMontar);
+  for (const [id, v] of Object.entries(valores)) { const el = caixa.querySelector("#" + id); if (el && [...(el.options ?? [{ value: v }])].some(o => o.value === v)) el.value = v; }
+  if (foco) caixa.querySelector("#" + foco)?.focus();
+}
+
+// Jogador: a loja aparece embaixo da foto do mercante
+function htmlLojaJogador(L) {
+  const itens = estado.itensLoja[L.id] ?? [], saldo = euMesmo()?.creditos ?? 0;
+  const aba = estado.abaLoja === "oficina" && !L.oficina?.ativa ? "comprar" : estado.abaLoja;
+  const armas = estado.inventario.filter(e => e.categoria === "arma");
+  const vendaveis = estado.inventario.filter(e => pagaLoja(L, e.itemId) != null);
+  const lista = aba === "oficina"
+    ? `<p class="vazio" style="padding:4px 0">Instalar: ${L.oficina.instalar ?? 50} cr · tirar e guardar: ${L.oficina.tirar ?? 25} cr · tirar de graça destrói o acessório. 1 acessório por arma.</p>`
+      + (armas.length ? armas.map(e => `
+        <div class="monstro" data-oficina="${esc(e.itemId)}">
+          ${htmlFoto(e.foto, "foto", e.tipo === "fogo" ? "pistola" : "faca")}
+          <div class="meio"><div class="nome">${esc(e.nome)}${e.qtd > 1 ? " ×" + e.qtd : ""}</div>
+            <div class="det">${e.acessorio ? esc(textoComAcessorio(e.acessorio)) : "Sem acessório"}</div></div>
+        </div>`).join("") : `<p class="vazio">Você não tem armas na mochila.</p>`)
+    : aba === "comprar"
+    ? (itens.length ? itens.map(s => {
+        const p = precoLoja(L, s.itemId), acabou = s.qtd <= 0 || p == null;
+        return `<div class="monstro ${acabou ? "esgotado" : ""}" ${acabou ? "" : `data-comprar="${esc(s.itemId)}"`}>
+          ${htmlFoto(s.item.foto, "foto", s.item.categoria === "arma" ? (s.item.tipo === "fogo" ? "pistola" : "faca") : "caixa")}
+          <div class="meio"><div class="nome">${esc(s.item.nome)}</div>
+            <div class="det">${s.qtd <= 0 ? "Esgotado" : p == null ? "Sem preço" : "Restam " + s.qtd + (s.item.peso ? " · " + kg(s.item.peso) : "")}</div></div>
+          ${p != null && s.qtd > 0 ? `<div class="preco">${p} cr</div>` : ""}
+        </div>`;
+      }).join("") : `<p class="vazio">Nada à venda.</p>`)
+    : (vendaveis.length ? vendaveis.map(e => `
+        <div class="monstro ${e.equipado ? "esgotado" : ""}" ${e.equipado ? "" : `data-vender="${esc(e.itemId)}"`}>
+          ${htmlFoto(e.foto, "foto", e.categoria === "arma" ? (e.tipo === "fogo" ? "pistola" : "faca") : "caixa")}
+          <div class="meio"><div class="nome">${esc(e.nome)}</div>
+            <div class="det">${e.equipado ? "Equipado: desequipe para vender" : "Você tem " + e.qtd}</div></div>
+          <div class="preco">${pagaLoja(L, e.itemId)} cr</div>
+        </div>`).join("") : `<p class="vazio">Nada na sua mochila que ele compre.</p>`);
+  return `<div class="loja">
+    <div class="titulo-linha"><h3 style="margin:0">${ic("moedas")} Loja</h3></div>
+    <div class="saldo">Seus créditos: <b>${saldo}</b></div>
+    <div class="chips"><button class="chip ${aba === "comprar" ? "ativo" : ""}" data-aba-loja="comprar">Comprar</button>
+      <button class="chip ${aba === "vender" ? "ativo" : ""}" data-aba-loja="vender">Vender</button>
+      ${L.oficina?.ativa ? `<button class="chip ${aba === "oficina" ? "ativo" : ""}" data-aba-loja="oficina">Oficina</button>` : ""}</div>
+    <div class="lista">${lista}</div></div>`;
+}
+function ligarLojaJogador(cx, n) {
+  cx.querySelectorAll("[data-aba-loja]").forEach(b => b.addEventListener("click", () => { estado.abaLoja = b.dataset.abaLoja; mostrarNpc(n, false); }));
+  cx.querySelectorAll("[data-comprar]").forEach(d => d.addEventListener("click", () => modalNegociar(n, "comprar", d.dataset.comprar)));
+  cx.querySelectorAll("[data-vender]").forEach(d => d.addEventListener("click", () => modalNegociar(n, "vender", d.dataset.vender)));
+  cx.querySelectorAll("[data-oficina]").forEach(d => d.addEventListener("click", () => modalOficina(n, d.dataset.oficina)));
+}
+// Oficina: instalar (escolhe o acessório) ou tirar (pago devolve, de graça destrói)
+function modalOficina(n, armaId) {
+  const L = lojaDe(n.id);
+  const voltar = () => mostrarNpc(estado.npcsConhecidos.find(x => x.id === n.id) ?? n, false);
+  if (!L?.aberta || !L.oficina?.ativa) { toast("A oficina fechou."); return fecharModal(); }
+  const a = estado.inventario.find(x => x.itemId === armaId);
+  if (!a) return voltar();
+  const saldo = euMesmo()?.creditos ?? 0, inst = L.oficina.instalar ?? 50, tirar = L.oficina.tirar ?? 25;
+  const serve = ac => ["ambas", a.tipo].includes(ac.acessorioArma.serve ?? "ambas");
+  const acessorios = estado.inventario.filter(x => x.acessorioArma && serve(x));
+  abrirModal(`
+    <h3>${esc(a.nome)}</h3>
+    <div style="color:var(--mutado)">${[TAMANHOS[a.tamanho], a.tipo === "fogo" ? "De fogo" : "Branca", textoDano(a.dano)].filter(Boolean).join(" · ")} · seus créditos: ${saldo}</div>
+    ${a.acessorio ? `
+      <p>${esc(textoComAcessorio(a.acessorio))}</p>
+      <div class="acoes" style="grid-template-columns:1fr">
+        <button id="of-tirar" class="primario">Tirar e guardar ${esc(a.acessorio.nome)} (${tirar} cr)</button>
+        <button id="of-arrancar">Tirar de graça (${esc(a.acessorio.nome)} é destruído)</button>
+      </div>`
+    : acessorios.length ? `
+      <label>Acessório <select id="of-ac">${acessorios.map(x => `<option value="${esc(x.itemId)}">${esc(x.nome)}: ${esc(textoAcessorio(x.acessorioArma))}</option>`).join("")}</select></label>
+      <div class="acoes" style="grid-template-columns:1fr"><button id="of-instalar" class="primario">Instalar por ${inst} cr</button></div>`
+    : `<p class="vazio">Nenhum acessório na sua mochila serve nesta arma.</p>`}
+    <div class="acoes" style="grid-template-columns:1fr"><button id="of-voltar">Voltar</button></div>`, cx => {
+    const fazer = async (botao, modo, acId, pagar, custo) => {
+      if (custo > (euMesmo()?.creditos ?? 0)) return toast("Créditos insuficientes: custa " + custo + ".");
+      botao.disabled = true;
+      try {
+        await banco.oficinaArmas(estado.mesaId, n.id, estado.jogadorId, modo, armaId, acId, pagar, estado.jogadorNome);
+        toast(modo === "instalar" ? "Acessório instalado" : pagar ? "Acessório de volta na mochila" : "Acessório destruído");
+        voltar();
+      } catch (erro) {
+        if (erro instanceof ErroLoja) { toast(erro.message); voltar(); }
+        else { console.error(erro); botao.disabled = false; toast("Não deu certo. Veja sua conexão."); }
+      }
+    };
+    $("#of-instalar", cx)?.addEventListener("click", e => fazer(e.currentTarget, "instalar", $("#of-ac", cx).value, false, inst));
+    $("#of-tirar", cx)?.addEventListener("click", e => fazer(e.currentTarget, "tirar", null, true, tirar));
+    $("#of-arrancar", cx)?.addEventListener("click", e => {
+      const b = e.currentTarget;
+      if (!b.dataset.confirmado) { b.dataset.confirmado = "1"; b.textContent = "Toque de novo: " + a.acessorio.nome + " vai ser destruído"; return; }
+      fazer(b, "tirar", null, false, 0);
+    });
+    $("#of-voltar", cx).addEventListener("click", voltar);
+  });
+}
+// Comprar ou vender: escolhe a quantidade e confirma
+function modalNegociar(n, modo, itemId) {
+  const L = lojaDe(n.id);
+  const voltar = () => mostrarNpc(estado.npcsConhecidos.find(x => x.id === n.id) ?? n, false);
+  if (!L?.aberta) { toast("A loja fechou."); return fecharModal(); }
+  const compra = modo === "comprar";
+  const s = compra ? (estado.itensLoja[n.id] ?? []).find(x => x.itemId === itemId) : null;
+  const e = compra ? null : estado.inventario.find(x => x.itemId === itemId);
+  const it = compra ? s?.item : e;
+  if (!it) return voltar();
+  const unit = compra ? precoLoja(L, itemId) : pagaLoja(L, itemId);
+  const max = compra ? s.qtd : e.qtd, saldo = euMesmo()?.creditos ?? 0;
+  let qtd = 1;
+  abrirModal(`
+    <h3>${compra ? "Comprar" : "Vender"} ${esc(it.nome)}</h3>
+    ${it.foto ? `<img class="foto-grande" src="${it.foto}" alt="" style="max-height:30vh">` : ""}
+    ${it.notas ? `<p style="white-space:pre-wrap">${esc(it.notas)}</p>` : ""}
+    <div style="color:var(--mutado)">${unit} cr cada · ${compra ? "restam " + max : "você tem " + max} · seus créditos: ${saldo}</div>
+    <div class="stepper"><button id="ng-menos">−</button><output id="ng-qtd">1</output><button id="ng-mais">+</button></div>
+    <div class="acoes" style="grid-template-columns:1fr 1fr"><button id="ng-voltar">Voltar</button><button id="ng-ok" class="primario"></button></div>`, cx => {
+    const ok = $("#ng-ok", cx);
+    const atualizar = () => { $("#ng-qtd", cx).textContent = qtd; ok.textContent = (compra ? "Comprar por " : "Vender por ") + unit * qtd + " cr"; };
+    atualizar();
+    $("#ng-menos", cx).addEventListener("click", () => { qtd = Math.max(1, qtd - 1); atualizar(); });
+    $("#ng-mais", cx).addEventListener("click", () => { qtd = Math.min(max, qtd + 1); atualizar(); });
+    $("#ng-voltar", cx).addEventListener("click", voltar);
+    ok.addEventListener("click", async () => {
+      if (compra) {
+        if (unit * qtd > (euMesmo()?.creditos ?? 0)) return toast("Créditos insuficientes: custa " + unit * qtd + ".");
+        const r = regraReceber({ id: itemId, ...it }, estado.inventario, qtd, capacidadeDe(euMesmo(), estado.inventario));
+        if (r.vaga < qtd) return toast("Não dá: " + r.motivo + ".");
+      }
+      ok.disabled = true;
+      try {
+        const fn = compra ? banco.comprarNaLoja : banco.venderNaLoja;
+        const total = await fn(estado.mesaId, n.id, estado.jogadorId, itemId, qtd, estado.jogadorNome);
+        toast((compra ? "Comprou " : "Vendeu ") + qtd + "× " + it.nome + (compra ? " por " : ", recebeu ") + total + " créditos");
+        voltar();
+      } catch (erro) {
+        if (erro instanceof ErroLoja) { toast(erro.message); voltar(); }
+        else { console.error(erro); ok.disabled = false; toast("Não deu certo. Veja sua conexão."); }
+      }
+    });
+  });
+}
+// Se a loja estiver aberta na tela do jogador, redesenha com estoque e saldo novos
+function atualizarLojaJogador() {
+  const marca = $("#modal-caixa [data-npc-ver]");
+  if (!marca || $("#modal").classList.contains("oculto")) return;
+  const n = estado.npcsConhecidos.find(x => x.id === marca.dataset.npcVer);
+  if (n) mostrarNpc(n, false, !!marca.dataset.ap);
+}
+
 // Jogadores marcados para a próxima apresentação (sobrevive às atualizações da janela)
 const marcadosNpc = new Set();
 
@@ -3315,6 +3807,14 @@ function modalVerNpc(id, manterMarcados = false) {
     ${m ? `<label>Estado nesta mesa</label>
       <div class="chips">${Object.entries(ESTADOS_NPC).map(([k, t]) =>
         `<button class="chip ${(m.estado ?? "vivo") === k ? "ativo" : ""}" data-estado="${k}">${t}</button>`).join("")}</div>` : ""}
+    ${estado.mesaId ? (() => {
+      const L = lojaDe(id), n = (estado.itensLoja[id] ?? []).length;
+      return `<div class="titulo-linha"><h3 style="margin:14px 0 6px; font-size:1.05rem">Loja</h3></div>
+        ${L ? `<div style="color:var(--mutado)">${L.aberta ? "Aberta" : "Fechada"} · ${n} ${n === 1 ? "item" : "itens"} · abre sozinha ao apresentar</div>
+          <div class="acoes" style="grid-template-columns:1fr 1fr; margin-top:6px"><button id="np-loja">Montar loja</button>
+          <button id="np-loja-abrir">${L.aberta ? "Fechar loja" : "Abrir loja"}</button></div>`
+        : `<button id="np-loja" style="width:100%">É mercante ou armeiro: criar loja</button>`}`;
+    })() : ""}
     <div class="titulo-linha"><h3 style="margin:14px 0 6px; font-size:1.05rem">Jogadores</h3>
       ${estado.jogadores.length ? `<button id="np-todos">Marcar todos</button>` : ""}</div>
     ${estado.jogadores.length
@@ -3349,6 +3849,7 @@ function modalVerNpc(id, manterMarcados = false) {
       e.target.disabled = true;
       try {
         await banco.apresentarNpc(estado.mesaId, id, copiaNpc(it), ids, !m);
+        if (lojaDe(id) && !lojaDe(id).aberta) await banco.salvarLoja(estado.mesaId, id, { aberta: true });   // mercante: a loja abre junto
         toast("Apresentado para: " + ids.map(j => estado.jogadores.find(x => x.id === j)?.nome).join(", "));
         marcadosNpc.clear();
         modalVerNpc(id, true);
@@ -3358,6 +3859,11 @@ function modalVerNpc(id, manterMarcados = false) {
         toast("Não deu para apresentar. Veja sua conexão.");
       }
     });
+    $("#np-loja", caixa)?.addEventListener("click", async () => {
+      if (!lojaDe(id)) await banco.salvarLoja(estado.mesaId, id, { nome: it.nome, aberta: false, ajuste: 0, paga: 100, tabela: tabelaPrecos() });
+      modalMontarLoja(id);
+    });
+    $("#np-loja-abrir", caixa)?.addEventListener("click", () => banco.salvarLoja(estado.mesaId, id, { aberta: !lojaDe(id).aberta }));
     $("#np-editar", caixa).addEventListener("click", () => modalNpc(it));
     $("#np-fechar", caixa).addEventListener("click", fecharModal);
   });
@@ -3555,6 +4061,7 @@ function copiaParaMochila(gaveta, it) {
   if (gaveta === "equipamentos" && it.uso) base.uso = it.uso;
   if (gaveta === "equipamentos" && it.racao) base.racao = true;
   if (gaveta === "equipamentos" && it.disco) base.disco = true;
+  if (gaveta === "equipamentos" && it.acessorioArma) base.acessorioArma = it.acessorioArma;
   if (gaveta === "armas") Object.assign(base, {
     tipo: it.tipo, tamanho: it.tamanho, dano: it.dano, municaoId: it.municaoId ?? null,
     municaoNome: estado.equipamentos.find(e => e.id === it.municaoId)?.nome
@@ -4010,6 +4517,9 @@ async function iniciarJogador() {
     renderNpcsJogador();
   }));
 
+  // Lojas dos mercantes que conheço
+  ouvirLojasDaMesa(() => { renderNpcsJogador(); atualizarLojaJogador(); });
+
   // Carteira: extrato (avisa quando chegam créditos de outra pessoa)
   let extratoAnterior = null;
   estado.pararDeOuvir.push(banco.ouvirExtrato(estado.mesaId, estado.jogadorId, ex => {
@@ -4054,6 +4564,7 @@ async function iniciarJogador() {
     renderCombateJogador();
     renderAcampamentoJogador();
     reabrirAcampamento();
+    atualizarLojaJogador();
   }));
 
   // Acampamento: avisa quando o mestre monta, quando pede descanso e quando acaba
@@ -4109,6 +4620,7 @@ async function iniciarJogador() {
     renderMochila();
     renderCraft();
     renderCarga();
+    atualizarLojaJogador();
   }));
 }
 
@@ -4184,7 +4696,9 @@ function renderMochila() {
   const icone = e => e.categoria === "arma" ? (e.tipo === "fogo" ? "pistola" : "faca") : "caixa";
   const largo = e => e.categoria === "arma" && e.tamanho === "grande";   // arma grande ocupa 2 casas (só visual)
   const linhaArma = e => e.categoria === "arma"
-    ? `<div class="det">${[TAMANHOS[e.tamanho], e.tipo === "fogo" ? "De fogo" : "Branca", textoDano(e.dano)].filter(Boolean).join(" · ")}</div>` : "";
+    ? `<div class="det">${[TAMANHOS[e.tamanho], e.tipo === "fogo" ? "De fogo" : "Branca", textoDano(e.dano)].filter(Boolean).join(" · ")}</div>`
+      + (e.acessorio ? `<div class="det">${esc(textoComAcessorio(e.acessorio))}</div>` : "")
+    : e.acessorioArma ? `<div class="det">${esc(textoAcessorio(e.acessorioArma))}</div>` : "";
   const ehFogo = e => e.categoria === "arma" && e.tipo === "fogo";
   // A munição é procurada na própria mochila pelo id do equipamento
   const municaoDe = e => estado.inventario.find(x => x.itemId === e.municaoId)?.qtd ?? 0;
@@ -4807,7 +5321,7 @@ function renderNpcsJogador() {
     <button class="item-card ${n.estado === "morto" ? "npc-morto" : ""}" data-npc="${esc(n.id)}">
       ${htmlFoto(n.foto, "foto", "pessoa")}
       <div class="info"><div class="nome">${esc(n.nome)}</div>
-        <div class="peso">${esc([n.funcao, n.estado && n.estado !== "vivo" ? ESTADOS_NPC[n.estado] : ""].filter(Boolean).join(" · "))}</div></div>
+        <div class="peso">${esc([n.funcao, n.estado && n.estado !== "vivo" ? ESTADOS_NPC[n.estado] : "", lojaDe(n.id)?.aberta ? "Loja aberta" : ""].filter(Boolean).join(" · "))}</div></div>
     </button>`).join("")}</div>`;
   caixa.querySelectorAll("[data-npc]").forEach(b => b.addEventListener("click", () => {
     const n = estado.npcsConhecidos.find(x => x.id === b.dataset.npc);
@@ -4816,19 +5330,23 @@ function renderNpcsJogador() {
 }
 
 // Foto grande do NPC. Na apresentação, aparece sozinha na tela e vibra.
-function mostrarNpc(n, apresentacao) {
+function mostrarNpc(n, apresentacao, rotulo = apresentacao) {
   if (apresentacao) navigator.vibrate?.([100, 60, 100]);
   const est = n.estado && n.estado !== "vivo" ? ESTADOS_NPC[n.estado] : "";
+  const L = n.estado !== "morto" && lojaDe(n.id)?.aberta ? lojaDe(n.id) : null;
+  if (apresentacao) estado.abaLoja = "comprar";
   abrirModal(`
-    <div class="apresentacao ${n.estado === "morto" ? "npc-morto" : ""}">
-      ${apresentacao ? `<div class="rotulo">Você conheceu</div>` : ""}
+    <div data-npc-ver="${esc(n.id)}" data-ap="${rotulo ? 1 : ""}" hidden></div>
+    <div class="apresentacao ${n.estado === "morto" ? "npc-morto" : ""} ${L ? "com-loja" : ""}">
+      ${rotulo ? `<div class="rotulo">Você conheceu</div>` : ""}
       ${n.foto ? `<img class="foto-grande" src="${n.foto}" alt="">` : `<div class="sem-foto">${ic("pessoa")}</div>`}
       <h3>${esc(n.nome)}</h3>
       ${n.funcao ? `<div style="color:var(--mutado)">${esc(n.funcao)}</div>` : ""}
       ${est ? `<div style="margin-top:6px"><b>${est}</b></div>` : ""}
     </div>
+    ${L ? htmlLojaJogador(L) : ""}
     <div class="acoes"><button id="ap-fechar" class="primario">Fechar</button></div>`,
-    cx => $("#ap-fechar", cx).addEventListener("click", fecharModal));
+    cx => { $("#ap-fechar", cx).addEventListener("click", fecharModal); if (L) ligarLojaJogador(cx, n); });
 }
 
 // =====================================================================
@@ -6318,7 +6836,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-28-acervo";
+const VERSAO_APP = "2026-12-28-armeiro";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
