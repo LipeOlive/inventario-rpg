@@ -184,6 +184,16 @@
   .lu-marcar { position: relative; cursor: crosshair; margin: 4px 0 10px; }
   .lu-marcar img { display: block; width: 100%; border-radius: 4px; }
   .lu-alvo { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 3px solid var(--destaque); border-radius: 50%; box-shadow: 0 0 0 2px #000; pointer-events: none; }
+  .lado { display: grid; gap: 6px; }
+  .lado .col { padding: 8px; min-width: 0; }
+  .lado .cab { display: flex; align-items: center; gap: 6px; cursor: pointer; font-family: var(--fonte-titulo); font-size: 1.1rem; letter-spacing: .5px; text-transform: uppercase; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .lado .linha { font-size: .8rem; padding: 3px 0; border-top: 1px solid #333021; overflow-wrap: anywhere; }
+  .lado .info { font-size: .75rem; color: var(--mutado); }
+  .lado .barra { height: 5px; margin: 4px 0; }
+  #m-comparar.ativo { border-color: var(--destaque); color: var(--destaque-texto); background: #2e1a12; }
+  .grupo-ac { cursor: pointer; user-select: none; }
+  .grupo-ac .n { color: var(--mutado); font-size: .95rem; }
+  .busca-ac { margin: 0 0 10px; }
   .slot.equip { border-color: var(--ok); }
   .slot.equip::before { content: "E"; position: absolute; left: 4px; bottom: 3px; z-index: 1; font-family: var(--fonte-titulo); font-size: .95rem; line-height: 1;
     color: #17150e; background: var(--ok); border-radius: 2px; padding: 2px 4px 0; }
@@ -464,9 +474,10 @@
     <div id="m-acampamento"></div>
     <div id="m-combate"></div>
 
-    <h2>Jogadores</h2>
+    <div class="carga-linha" style="margin:18px 0 8px"><h2 style="margin:0">Jogadores</h2><button id="m-comparar" class="pequeno">Lado a lado</button></div>
     <div id="m-jogadores" class="chips"></div>
     <div id="m-resumo" class="card oculto"></div>
+    <div id="m-lado" class="lado oculto"></div>
     </div>
     <div id="aba-acervo" class="oculto"></div>
   </section>
@@ -515,7 +526,7 @@
           <strong id="j-peso" style="font-family:var(--fonte-titulo); font-weight:500; font-size:1.8rem; line-height:1">0 kg</strong>
           <div class="barra"><div id="j-barra"></div></div>
           <div id="j-status" class="rotulo-mut" style="text-transform:none; letter-spacing:.2px; font-size:.8rem"></div>
-          <label class="cap" style="margin-top:6px">Limite <input id="j-cap" type="text" inputmode="decimal" placeholder="—"> kg</label>
+          <div id="j-cap-txt" class="rotulo-mut" style="text-transform:none; letter-spacing:.2px; font-size:.75rem; margin-top:4px"></div>
         </div>
         <div class="card">
           <div class="titulo-card"><span><span data-ic="moedas"></span>Créditos</span></div>
@@ -1621,6 +1632,7 @@ function iniciarMestre() {
     else { renderJogadoresMestre(); renderResumo(); }
     renderCombateMestre();   // a vida dos jogadores aparece no combate
     renderAcampamentoMestre();
+    renderLadoALado();
   }));
 
   // Combate: o documento do combate atual (ou null, se não houver)
@@ -1717,7 +1729,7 @@ function renderJogadoresMestre() {
     return;
   }
   caixa.innerHTML = estado.jogadores.map(j =>
-    `<button class="chip com-foto ${j.id === estado.selecionado ? "ativo" : ""}" data-id="${esc(j.id)}">${htmlAvatar(j.foto, 26)}${esc(j.nome)}</button>`
+    `<button class="chip com-foto ${(estado.comparar ? estado.comparados.includes(j.id) : j.id === estado.selecionado) ? "ativo" : ""}" data-id="${esc(j.id)}">${htmlAvatar(j.foto, 26)}${esc(j.nome)}</button>`
   ).join("");
   caixa.querySelectorAll(".chip").forEach(b =>
     b.addEventListener("click", () => {
@@ -1730,8 +1742,76 @@ function renderJogadoresMestre() {
         if (j) modalExpulsar(j);
         return;
       }
+      if (estado.comparar) return alternarComparado(b.dataset.id);
       selecionarJogador(b.dataset.id);
     }));
+}
+
+// LADO A LADO: o mestre marca até 3 jogadores e vê as mochilas juntas.
+// Tocar no nome de uma coluna volta para o resumo completo daquele jogador.
+estado.comparar = false;
+estado.comparados = [];
+estado.invComparados = {};
+estado.pararComparados = {};
+$("#m-comparar").addEventListener("click", () => {
+  estado.comparar = !estado.comparar;
+  $("#m-comparar").classList.toggle("ativo", estado.comparar);
+  if (estado.comparar) {
+    estado.comparados = [];
+    if (estado.selecionado) alternarComparado(estado.selecionado);
+    else renderLadoALado();
+    toast("Toque em até 3 jogadores");
+  } else sairDoLadoALado();
+});
+function alternarComparado(id) {
+  const i = estado.comparados.indexOf(id);
+  if (i >= 0) {
+    estado.comparados.splice(i, 1);
+    estado.pararComparados[id]?.();
+    delete estado.pararComparados[id];
+    delete estado.invComparados[id];
+  } else {
+    if (estado.comparados.length >= 3) return toast("No máximo 3 ao mesmo tempo. Tire um antes.");
+    estado.comparados.push(id);
+    estado.pararComparados[id] = banco.ouvirInventario(estado.mesaId, id, inv => {
+      estado.invComparados[id] = inv.filter(e => e.qtd > 0).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+      renderLadoALado();
+    });
+  }
+  renderJogadoresMestre();
+  renderLadoALado();
+}
+function sairDoLadoALado(id) {
+  for (const parar of Object.values(estado.pararComparados)) parar?.();
+  estado.comparar = false;
+  estado.comparados = [];
+  estado.invComparados = {};
+  estado.pararComparados = {};
+  $("#m-comparar").classList.remove("ativo");
+  $("#m-lado").classList.add("oculto");
+  if (id) selecionarJogador(id);
+  else { renderJogadoresMestre(); renderResumo(); }
+}
+function renderLadoALado() {
+  const caixa = $("#m-lado");
+  if (!estado.comparar) { caixa.classList.add("oculto"); return; }
+  $("#m-resumo").classList.add("oculto");
+  caixa.classList.remove("oculto");
+  const js = estado.comparados.map(id => estado.jogadores.find(j => j.id === id)).filter(Boolean);
+  if (!js.length) { caixa.style.gridTemplateColumns = "1fr"; caixa.innerHTML = `<p class="vazio">Toque nos nomes acima (até 3).</p>`; return; }
+  caixa.style.gridTemplateColumns = `repeat(${js.length}, minmax(0, 1fr))`;
+  caixa.innerHTML = js.map(j => {
+    const inv = estado.invComparados[j.id] ?? [], peso = pesoTotal(inv), cap = capacidadeDe(j, inv);
+    const fr = cap ? peso / cap : 0;
+    return `<div class="card col">
+      <div class="cab" data-abrir-jog="${esc(j.id)}">${htmlAvatar(j.foto, 24)}${esc(j.nome)}</div>
+      <div class="info">${kg(peso)}${cap ? " / " + kg(cap) : ""}</div>
+      ${cap ? `<div class="barra"><div class="${fr > 1 ? "excesso" : fr > .75 ? "alerta" : ""}" style="width:${Math.min(fr, 1) * 100}%"></div></div>` : ""}
+      <div class="info">${j.pvMax ? (j.pv ?? 0) + "/" + j.pvMax + " PV · " : ""}${j.creditos ?? 0} cr.</div>
+      ${inv.length ? inv.map(e => `<div class="linha">${e.qtd}× ${esc(e.nome)}${e.equipado ? ` <b style="color:var(--ok)">E</b>` : ""}</div>`).join("") : `<div class="linha info">Mochila vazia</div>`}
+    </div>`;
+  }).join("");
+  caixa.querySelectorAll("[data-abrir-jog]").forEach(el => el.addEventListener("click", () => sairDoLadoALado(el.dataset.abrirJog)));
 }
 
 // Expulsar: toque duplo no nome do jogador (fica escondido de propósito)
@@ -1763,17 +1843,19 @@ function modalExpulsar(jogador) {
 
 function renderResumo() {
   const caixa = $("#m-resumo");
+  if (estado.comparar) { caixa.classList.add("oculto"); return; }
   const jogador = estado.jogadores.find(j => j.id === estado.selecionado);
   if (!jogador) { caixa.classList.add("oculto"); return; }
   caixa.classList.remove("oculto");
 
   const inv = estado.inventarioSelecionado;
   const peso = pesoTotal(inv);
-  const cap = jogador.capacidade;
+  const cap = capacidadeDe(jogador, inv);
   const usando = inv.filter(e => (e.ferramenta || ehCorpo(e)) && e.equipado);
   caixa.innerHTML = `
     <div class="carga-linha"><strong style="font-size:1.05rem; display:flex; align-items:center; gap:8px">${jogador.foto ? `<span data-ver-foto style="cursor:pointer">${htmlAvatar(jogador.foto, 40)}</span>` : ""}Mochila de ${esc(jogador.nome)}</strong>
       <span>${kg(peso)}${cap ? " / " + kg(cap) : ""}</span></div>
+    <div class="mini"><span>${ic("peso")} Limite: ${esc(textoCapacidade(jogador, inv))}</span></div>
     <div class="mini">
       <span>${ic("moedas")} ${textoCreditos(jogador.creditos)}</span>
       <span style="display:flex; gap:6px"><button data-creditos title="Dar ou cobrar créditos">±</button><button data-extrato>Extrato</button></span>
@@ -2292,7 +2374,7 @@ async function modalSaque() {
   const invs = Object.fromEntries(await Promise.all(estado.jogadores.map(async j =>
     [j.id, await banco.lerInventario(estado.mesaId, j.id).catch(() => [])])));
   const itemDe = s => (s.gaveta === "armas" ? estado.armas : estado.equipamentos).find(x => x.id === s.itemId);
-  const regra = (s, j) => { const it = itemDe(s); return it ? regraReceber(it, invs[j.id] ?? [], s.qtd) : { vaga: s.qtd, motivo: null }; };
+  const regra = (s, j) => { const it = itemDe(s); return it ? regraReceber(it, invs[j.id] ?? [], s.qtd, capacidadeDe(j, invs[j.id])) : { vaga: s.qtd, motivo: null }; };
   const opcoesSaque = s => estado.jogadores.map(j => {
     const r = regra(s, j);
     return `<option value="${esc(j.id)}" ${r.vaga ? "" : "disabled"}>${esc(j.nome)}${r.motivo ? " (" + esc(r.motivo) + ")" : ""}</option>`;
@@ -2324,7 +2406,7 @@ async function modalSaque() {
       if (!it) return toast("Esse item não está mais no acervo. Descarte e envie outro pelo Acervo.");
       b.disabled = true;
       try {
-        const vaga = Math.min(s.qtd, regraReceber(it, invs[alvo] ?? [], s.qtd).vaga);
+        const vaga = Math.min(s.qtd, regraReceber(it, invs[alvo] ?? [], s.qtd, capacidadeDe(estado.jogadores.find(j => j.id === alvo), invs[alvo])).vaga);
         if (!vaga) { b.disabled = false; return toast("Esse jogador não pode receber este item."); }
         await banco.enviarItem(estado.mesaId, alvo, { id: it.id, ...copiaParaMochila(s.gaveta, it) }, vaga);
         // Coletor quase cheio: entrega o que cabe e o resto continua no saque
@@ -2611,9 +2693,9 @@ const ESTADOS_NPC = { vivo: "Vivo", desaparecido: "Desaparecido", morto: "† Mo
 // Onde o equipamento é usado. Ferramentas têm 3 vagas; o corpo tem 1 de cada
 // (acessórios: 3, ou o que o mestre definir para o jogador).
 const ENCAIXES = { nenhum: "Nenhum (item comum)", ferramenta: "Ferramenta (até 3 equipadas; 1 por jogador)", cabeca: "Cabeça",
-  tronco: "Tronco e pernas", luva: "Luvas", bota: "Botas", acessorio: "Acessório (anel, colar, escudo...)" };
-const NOMES_VAGA = { cabeca: "Cabeça", tronco: "Tronco e pernas", luva: "Luvas", bota: "Botas", acessorio: "Acessório" };
-const VAGAS_CORPO = ["cabeca", "tronco", "luva", "bota", "acessorio"];
+  tronco: "Tronco e pernas", costas: "Costas (mochila)", luva: "Luvas", bota: "Botas", acessorio: "Acessório (anel, colar, bolsa, escudo...)" };
+const NOMES_VAGA = { cabeca: "Cabeça", tronco: "Tronco e pernas", costas: "Costas", luva: "Luvas", bota: "Botas", acessorio: "Acessório" };
+const VAGAS_CORPO = ["cabeca", "tronco", "costas", "luva", "bota", "acessorio"];
 const ehCorpo = e => VAGAS_CORPO.includes(e?.encaixe);
 const TIPOS_ARMADURA = { leve: "leve", media: "média", pesada: "pesada" };
 const textoBonus = b => !b ? "" : [...(b.mods ?? []).map(x => sinal(x.v) + " " + x.a), b.ca ? "CA " + sinal(b.ca) : "",
@@ -2646,7 +2728,7 @@ function usarAcervo(codigo) {
       banco.ouvirAcervo(estado.acervo, "npcs", l => { estado.npcs = porNome(l); sincronizarNpcs(); renderAcervo(); atualizarNpcAberto(); }),
       banco.ouvirAcervo(estado.acervo, "receitas", l => { estado.receitasAcervo = porNome(l); sincronizarReceitas(); renderAcervo(); }),
       banco.ouvirAcervo(estado.acervo, "titulos", l => { estado.titulosAcervo = porNome(l); sincronizarTitulos(); renderAcervo(); }),
-      banco.ouvirAcervo(estado.acervo, "puzzles", l => { estado.puzzlesAcervo = porNome(l); renderAcervo(); }),
+      banco.ouvirAcervo(estado.acervo, "puzzles", l => { estado.puzzlesAcervo = porNome(l); renderAcervo(); }),   // muda o grupo "Chaves e itens de puzzle"
       banco.ouvirAcervo(estado.acervo, "estados", l => { estado.estadosAcervo = porNome(l); sincronizarEstados(); renderAcervo(); renderResumo(); }),
       banco.ouvirAcervo(estado.acervo, "quests", l => { estado.questsAcervo = porNome(l); renderAcervo(); })
     ];
@@ -2692,7 +2774,7 @@ function resumoItem(gaveta, it) {
     return [TAMANHOS[it.tamanho], it.tipo === "fogo" ? "De fogo" : "Branca", textoDano(it.dano), kg(it.peso), mun && "usa " + mun, preco].filter(Boolean).join(" · ");
   }
   if (gaveta === "equipamentos") return [kg(it.peso), it.craft && "material de craft", it.ferramenta && "ferramenta",
-    ehCorpo(it) && NOMES_VAGA[it.encaixe].toLowerCase(), it.disco && "disco de cifra", textoArmadura(it.armadura), textoBonus(it.bonus), textoUso(it.uso, it.racao),
+    ehCorpo(it) && NOMES_VAGA[it.encaixe].toLowerCase(), it.carga > 0 && "+" + kg(it.carga) + " de carga", it.disco && "disco de cifra", textoArmadura(it.armadura), textoBonus(it.bonus), textoUso(it.uso, it.racao),
     it.coletaCom && "coletado com " + it.coletaCom.nome + " (máx. " + (it.coletaMax ?? 5) + ")", preco].filter(Boolean).join(" · ");
   if (gaveta === "receitas") return textoReceita(it);
   if (gaveta === "titulos") return textoTitulo(it);
@@ -2713,7 +2795,8 @@ const iconeDe = (gaveta, it) => gaveta === "quests" ? "quest" : gaveta === "esta
 function htmlGaveta(gaveta) {
   const g = GAVETAS.find(x => x.id === gaveta);
   const lista = g.lista();
-  const topo = `<div class="titulo-linha"><h2>${g.titulo}</h2><button id="bt-novo-ac" class="primario pequeno">${g.novo}</button></div>`;
+  const topo = `<div class="titulo-linha"><h2>${g.titulo}</h2><button id="bt-novo-ac" class="primario pequeno">${g.novo}</button></div>`
+    + (lista.length > 4 ? `<input id="ac-busca" class="busca-ac" type="search" placeholder="Buscar pelo nome" autocomplete="off" value="${esc(estado.buscaAcervo)}">` : "");
   const extra = gaveta === "npcs" ? htmlNpcsSobrando() : "";
   if (!lista.length) return topo + `<p class="vazio">Nada aqui ainda. Toque em “${g.novo}” para criar.</p>` + extra;
   if (gaveta === "documentos") {
@@ -2727,14 +2810,59 @@ function htmlGaveta(gaveta) {
           <div class="info"><div class="nome">${esc(d.nome)}</div></div>
         </button>`).join("")}</div>`).join("");
   }
-  return topo + `<div class="lista">${lista.map(it => `
-    <div class="monstro" data-item="${esc(it.id)}">
+  if (gaveta === "equipamentos" || gaveta === "armas") {
+    const grupos = gaveta === "armas" ? GRUPOS_AR : GRUPOS_EQ;
+    return topo + grupos.map(([k, t]) => {
+      const itens = lista.filter(it => grupoAcervo(gaveta, it) === k);
+      if (!itens.length) return "";
+      const chave = gaveta + ":" + k, fechado = estado.gruposFechados.has(chave);
+      return `<h3 class="pasta grupo-ac" data-grupo="${chave}">${ic(fechado ? "mais" : "menos")} ${t} <span class="n">${itens.length}</span></h3>
+        <div class="lista ${fechado ? "oculto" : ""}">${itens.map(it => htmlLinhaAcervo(gaveta, it)).join("")}</div>`;
+    }).join("") + extra;
+  }
+  return topo + `<div class="lista">${lista.map(it => htmlLinhaAcervo(gaveta, it)).join("")}</div>` + extra;
+}
+
+// GRUPOS AUTOMÁTICOS: o próprio item diz o que é (vaga, ferramenta, usado em
+// puzzle, utilizável...). Cada item cai no primeiro grupo que combinar.
+// O campo opcional "Grupo" do item passa por cima disso.
+const GRUPOS_EQ = [["vestiveis", "Vestíveis"], ["ferramentas", "Ferramentas"], ["municao", "Munição"], ["puzzle", "Chaves e itens de puzzle"],
+  ["consumo", "Comida e remédio"], ["coletaveis", "Coletáveis"], ["craft", "Material de craft"], ["outros", "Outros"]];
+const GRUPOS_AR = [["fogo", "Armas de fogo"], ["branca", "Armas brancas"]];
+function grupoAcervo(gaveta, it) {
+  if (gaveta === "armas") return it.tipo === "fogo" ? "fogo" : "branca";
+  if (it.grupo && GRUPOS_EQ.some(([k]) => k === it.grupo)) return it.grupo;
+  if (ehCorpo(it)) return "vestiveis";
+  if (it.ferramenta || it.disco) return "ferramentas";
+  if ((estado.armas ?? []).some(a => a.municaoId === it.id)) return "municao";
+  if ((estado.puzzlesAcervo ?? []).some(p => p.exige?.itemId === it.id || p.disco?.itemId === it.id)) return "puzzle";
+  if (it.uso || it.racao) return "consumo";
+  if (it.coletaCom) return "coletaveis";
+  if (it.craft) return "craft";
+  return "outros";
+}
+// Grupos que o mestre recolheu ficam guardados no aparelho
+estado.gruposFechados = new Set((() => { try { return JSON.parse(localStorage.getItem("rpg-grupos-fechados")) ?? []; } catch { return []; } })());
+estado.buscaAcervo = "";
+const normalBusca = s => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const htmlLinhaAcervo = (gaveta, it) => `
+    <div class="monstro" data-item="${esc(it.id)}" data-nome="${esc(normalBusca(it.nome))}">
       ${htmlFoto(it.foto, "foto", iconeDe(gaveta, it))}
       <div class="meio">
         <div class="nome">${esc(it.nome)}</div>
         <div class="det">${esc(resumoItem(gaveta, it))}</div>
       </div>
-    </div>`).join("")}</div>` + extra;
+    </div>`;
+// Busca: esconde o que não bate (sem redesenhar, para não perder o teclado)
+function filtrarAcervo(caixa) {
+  const q = normalBusca(estado.buscaAcervo).trim();
+  caixa.querySelectorAll("[data-nome]").forEach(el => el.classList.toggle("oculto", !!q && !el.dataset.nome.includes(q)));
+  caixa.querySelectorAll("[data-grupo]").forEach(h => {
+    const lista = h.nextElementSibling;
+    const visiveis = [...lista.querySelectorAll("[data-nome]")].filter(el => !el.classList.contains("oculto")).length;
+    h.classList.toggle("oculto", !!q && !visiveis);
+    lista.classList.toggle("oculto", q ? !visiveis : estado.gruposFechados.has(h.dataset.grupo));
+  });
 }
 
 // NPCs que ainda estão na mesa, mas não existem mais no acervo
@@ -2790,7 +2918,15 @@ function renderAcervo() {
       </div>
     </div>`;
 
-  caixa.querySelectorAll("[data-sub]").forEach(b => b.addEventListener("click", () => { estado.subAba = b.dataset.sub; renderAcervo(); }));
+  caixa.querySelectorAll("[data-sub]").forEach(b => b.addEventListener("click", () => { estado.subAba = b.dataset.sub; estado.buscaAcervo = ""; renderAcervo(); }));
+  $("#ac-busca", caixa)?.addEventListener("input", e => { estado.buscaAcervo = e.target.value; filtrarAcervo(caixa); });
+  caixa.querySelectorAll("[data-grupo]").forEach(h => h.addEventListener("click", () => {
+    const k = h.dataset.grupo;
+    if (estado.gruposFechados.has(k)) estado.gruposFechados.delete(k); else estado.gruposFechados.add(k);
+    try { localStorage.setItem("rpg-grupos-fechados", JSON.stringify([...estado.gruposFechados])); } catch {}
+    renderAcervo();
+  }));
+  filtrarAcervo(caixa);
   $("#bt-novo-ac").addEventListener("click", () => abrirFormulario(sub));
   const lista = GAVETAS.find(g => g.id === sub).lista();
   caixa.querySelectorAll("[data-item]").forEach(el => el.addEventListener("click", () => {
@@ -2975,8 +3111,10 @@ function modalEquipamento(eq) {
       </div>
       <label class="check"><input id="eq-craft" type="checkbox" ${eq?.craft ? "checked" : ""}> Material de craft</label>
       <label class="check"><input id="eq-disco" type="checkbox" ${eq?.disco ? "checked" : ""}> Disco de cifra (na mochila, o botão Abrir disco mostra o disco)</label>
+      <label>Grupo no acervo <select id="eq-grupo"><option value="">Automático</option>${GRUPOS_EQ.map(([k, t]) => `<option value="${k}" ${eq?.grupo === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <label>Onde se usa <select id="eq-encaixe">${Object.entries(ENCAIXES).map(([v, t]) => `<option value="${v}" ${v === enc ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <div data-eq="corpo">
+        <label>Aumenta a carga em (kg) <input id="eq-carga" type="text" inputmode="decimal" placeholder="ex.: 20 (mochila) ou 3 (pochete)" value="${eq?.carga ? String(eq.carga).replace(".", ",") : ""}"></label>
         <label>Bônus quando equipado <span style="text-transform:none; letter-spacing:.2px">(ex.: 1 ou -1; vazio = nada)</span></label>
         <div class="calc-atr" style="margin-top:0">${ATRIBUTOS.map(a => `
           <div class="calc-cx"><span>${a}</span><input data-eq-mod="${a}" type="text" placeholder="0" value="${modEq(a)}"></div>`).join("")}
@@ -3034,6 +3172,8 @@ function modalEquipamento(eq) {
       const armTipo = valorDe(caixa, "#eq-arm"), base = inteiro(valorDe(caixa, "#eq-ca-base"), 1, 30), forMin = inteiro(valorDe(caixa, "#eq-for-min"), 1, 30);
       if (encaixe === "tronco" && armTipo && !(base > 0)) return "Digite a CA base da armadura (ex.: 11).";
       if (encaixe === "tronco" && Number.isNaN(forMin)) return "FOR mínima inválida.";
+      const cargaTxt = valorDe(caixa, "#eq-carga").trim().replace(",", "."), carga = cargaTxt ? parseFloat(cargaTxt) : 0;
+      if (corpo && cargaTxt && !(carga > 0 && carga <= 200)) return "Aumenta a carga: use um número em kg (ex.: 20).";
       const usavel = $("#eq-uso", caixa).checked, cura = valorDe(caixa, "#eq-cura").trim().toLowerCase().replace(/\s/g, "");
       if (encaixe === "nenhum" && usavel && cura && !ehCura(cura)) return "Recupera PV: use um número (5) ou dados (2d4+2).";
       const peso = lerNumero(valorDe(caixa, "#eq-peso"));
@@ -3043,9 +3183,10 @@ function modalEquipamento(eq) {
       const ferr = estado.equipamentos.find(x => x.id === valorDe(caixa, "#eq-coleta"));
       const max = parseInt(valorDe(caixa, "#eq-coleta-max"), 10);
       if (ferr && !(max > 0)) return "Máximo na mochila inválido.";
-      return { nome, peso, preco, craft: $("#eq-craft", caixa).checked, disco: $("#eq-disco", caixa).checked, encaixe, ferramenta: encaixe === "ferramenta",
+      return { nome, peso, preco, grupo: valorDe(caixa, "#eq-grupo"), craft: $("#eq-craft", caixa).checked, disco: $("#eq-disco", caixa).checked, encaixe, ferramenta: encaixe === "ferramenta",
         bonus: corpo ? { mods, ca, resistencias: ATRIBUTOS.filter(a => $(`[data-eq-res="${a}"]`, caixa).checked),
           pericias: PERICIAS.map(([n]) => n).filter(n => $(`[data-eq-per="${n}"]`, caixa).checked) } : null,
+        carga: corpo ? carga : 0,
         armadura: encaixe === "tronco" && armTipo ? { tipo: armTipo, base, forMin: forMin || null, furtDesv: $("#eq-furt", caixa).checked } : null,
         uso: encaixe === "nenhum" && usavel ? { cura: cura || null, soAcampamento: $("#eq-so-acamp", caixa).checked } : null,
         racao: encaixe === "nenhum" && $("#eq-racao", caixa).checked,
@@ -3410,7 +3551,7 @@ async function resolverPedido(p, status) {
 function copiaParaMochila(gaveta, it) {
   const base = { nome: it.nome, peso: it.peso ?? 0, foto: it.foto ?? null, notas: it.notas ?? "", categoria: gaveta === "armas" ? "arma" : "equipamento" };
   if (gaveta === "equipamentos" && it.ferramenta) base.ferramenta = true;
-  if (gaveta === "equipamentos" && ehCorpo(it)) Object.assign(base, { encaixe: it.encaixe, bonus: it.bonus ?? null, armadura: it.armadura ?? null });
+  if (gaveta === "equipamentos" && ehCorpo(it)) Object.assign(base, { encaixe: it.encaixe, bonus: it.bonus ?? null, armadura: it.armadura ?? null, carga: it.carga ?? 0 });
   if (gaveta === "equipamentos" && it.uso) base.uso = it.uso;
   if (gaveta === "equipamentos" && it.racao) base.racao = true;
   if (gaveta === "equipamentos" && it.disco) base.disco = true;
@@ -3424,7 +3565,16 @@ function copiaParaMochila(gaveta, it) {
 // Quanto deste item (do acervo) o jogador pode receber agora, e por quê não.
 // - Ferramenta: só 1 de cada por jogador.
 // - Coletável: precisa da ferramenta EQUIPADA e cabe até o máximo na mochila.
-function regraReceber(it, inv, qtd) {
+// Peso: quem está cheio não pega mais itens (item sem peso, como documento, sempre cabe)
+function regraReceber(it, inv, qtd, cap) {
+  const r = regraItem(it, inv, qtd);
+  if (cap && it.peso > 0) {
+    const cabe = Math.max(0, Math.floor((cap - pesoTotal(inv) + 1e-6) / it.peso));
+    if (cabe < r.vaga) return { vaga: cabe, motivo: cabe ? "só cabem " + cabe + " pelo peso" : "sem espaço, " + kg(pesoTotal(inv)) + " de " + kg(cap) };
+  }
+  return r;
+}
+function regraItem(it, inv, qtd) {
   if (it.ferramenta) {
     if (inv.some(e => e.itemId === it.id && e.qtd > 0)) return { vaga: 0, motivo: "já tem " + it.nome };
     if (qtd > 1) return { vaga: 1, motivo: "só 1 por pessoa" };
@@ -3490,8 +3640,9 @@ function modalEnviarDoAcervo(gaveta, it) {
           return;
         }
       }
-      if (!ehDoc && (it.ferramenta || it.coletaCom) && botaoEnviar.dataset.regra !== alvo) {
-        const r = regraReceber(it, await banco.lerInventario(estado.mesaId, alvo), qtd);
+      if (!ehDoc && (it.ferramenta || it.coletaCom || it.peso > 0) && botaoEnviar.dataset.regra !== alvo) {
+        const invA = await banco.lerInventario(estado.mesaId, alvo);
+        const r = regraReceber(it, invA, qtd, capacidadeDe(estado.jogadores.find(j => j.id === alvo), invA));
         if (r.motivo) {
           botaoEnviar.dataset.regra = alvo;
           botaoEnviar.textContent = (estado.jogadores.find(j => j.id === alvo)?.nome ?? "") + ": " + r.motivo + ". Enviar mesmo assim?";
@@ -3888,10 +4039,11 @@ async function iniciarJogador() {
       navigator.vibrate?.(300);
       return;
     }
-    const campo = $("#j-cap");
-    if (document.activeElement !== campo)
-      campo.value = eu?.capacidade ? String(eu.capacidade).replace(".", ",") : "";
-    estado.capacidade = eu?.capacidade || 0;
+    // Quem já usava a calculadora: manda a FOR salva no celular para a mesa (uma vez)
+    if (eu && eu.forca == null && !estado.forcaEnviada) {
+      estado.forcaEnviada = true;
+      try { const s = JSON.parse(localStorage.getItem("rpg-calc-jogador")); if (s?.atr?.FOR) banco.atualizarJogador(estado.mesaId, estado.jogadorId, { forca: s.atr.FOR }); } catch {}
+    }
     estado.jogadores = jogadores;   // para mostrar a vida dos colegas no combate
     $("#j-avatar").innerHTML = htmlAvatar(eu?.foto, 52);
     renderTitulo(eu);
@@ -3960,21 +4112,19 @@ async function iniciarJogador() {
   }));
 }
 
-$("#j-cap").addEventListener("change", e => {
-  const valor = parseFloat(e.target.value.replace(",", "."));
-  banco.definirCapacidade(estado.mesaId, estado.jogadorId, Number.isFinite(valor) && valor > 0 ? valor : 0);
-});
 
 function renderCarga() {
   const peso = pesoTotal(estado.inventario);
-  const cap = estado.capacidade;
+  const eu = euMesmo();
+  const cap = capacidadeDe(eu, estado.inventario);
   const barra = $("#j-barra"), status = $("#j-status");
-  $("#j-peso").textContent = kg(peso);
+  $("#j-peso").textContent = kg(peso) + (cap ? " / " + kg(cap) : "");
+  $("#j-cap-txt").textContent = eu?.forca ? "Limite: " + textoCapacidade(eu, estado.inventario) : "";
 
   if (!cap) {
     barra.style.width = "0";
     barra.className = "";
-    status.textContent = "Defina seu limite →";
+    status.textContent = "Coloque sua FOR na calculadora";
     status.className = "";
     return;
   }
@@ -3983,8 +4133,12 @@ function renderCarga() {
   barra.style.width = Math.min(fracao, 1) * 100 + "%";
   if (fracao > 1) {
     barra.className = "excesso";
-    status.textContent = `Sobrecarregado (+${kg(peso - cap)})`;
+    status.textContent = `Sobrecarregado (+${kg(peso - cap)}): não pega mais nada`;
     status.className = "status-excesso";
+  } else if (fracao > 0.999) {
+    barra.className = "alerta";
+    status.textContent = "Cheio: não pega mais nada";
+    status.className = "status-alerta";
   } else if (fracao > 0.75) {
     barra.className = "alerta";
     status.textContent = "Quase no limite";
@@ -4055,7 +4209,7 @@ function renderMochila() {
         ${linhaArma(e)}
         ${linhaMunicao(e)}
         ${e.ferramenta ? `<div class="det">Ferramenta · ${e.equipado ? "equipada" : "não equipada"}</div>` : ""}
-        ${ehCorpo(e) ? `<div class="det">${NOMES_VAGA[e.encaixe]} · ${e.equipado ? "equipado" : "não equipado"}${textoBonus(e.bonus) ? " · " + esc(textoBonus(e.bonus)) : ""}</div>` : ""}
+        ${ehCorpo(e) ? `<div class="det">${NOMES_VAGA[e.encaixe]} · ${e.equipado ? "equipado" : "não equipado"}${e.carga > 0 ? " · +" + kg(e.carga) + " de carga" : ""}${textoBonus(e.bonus) ? " · " + esc(textoBonus(e.bonus)) : ""}</div>` : ""}
         ${e.armadura ? `<div class="det">${esc(textoArmadura(e.armadura))}</div>` : ""}
         ${e.uso || e.racao ? `<div class="det">${esc(textoUso(e.uso, e.racao))}</div>` : ""}
         <div class="det">${e.qtd}× · ${kg(e.peso)} cada · total ${kg(e.peso * e.qtd)}</div>
@@ -4065,6 +4219,7 @@ function renderMochila() {
         ${e.uso ? `<button data-usar="${esc(e.itemId)}" class="primario pequeno">Usar</button>` : ""}
         ${e.disco ? `<button data-abrir-disco="${esc(e.itemId)}" class="primario pequeno">Abrir disco</button>` : ""}
         ${e.ferramenta || ehCorpo(e) ? `<button data-equipar="${esc(e.itemId)}" class="${e.equipado ? "" : "primario pequeno"}">${e.equipado ? "Desequipar" : "Equipar"}</button>` : ""}
+        ${estado.jogadores.some(j => j.id !== estado.jogadorId) ? `<button data-dar-item="${esc(e.itemId)}">Dar</button>` : ""}
         <button data-largar="${esc(e.itemId)}" title="Largar 1">${ic("menos")} Largar</button>
       </div>
     </div>`;
@@ -4074,6 +4229,7 @@ function renderMochila() {
     renderMochila();
   }));
 
+  caixa.querySelectorAll("[data-dar-item]").forEach(b => b.addEventListener("click", () => modalDarItem(b.dataset.darItem, false)));
   caixa.querySelectorAll("[data-largar]").forEach(b => b.addEventListener("click", () => {
     const e = estado.inventario.find(x => x.itemId === b.dataset.largar);
     if (e) banco.alterarQtd(estado.mesaId, estado.jogadorId, e.itemId, -1, e.qtd);
@@ -4534,8 +4690,18 @@ function abrirAcampamentoJogador() {
       return banco.transferirItem(m, de, para, itemId, dados, qtd, qtd);
     };
     cx.querySelectorAll("[data-guardar]").forEach(b => b.addEventListener("click", () => mover([eu, "inventario"], [eu, "bau"], estado.inventario, b.dataset.guardar)));
-    cx.querySelectorAll("[data-pegar]").forEach(b => b.addEventListener("click", () => mover([eu, "bau"], [eu, "inventario"], estado.bau, b.dataset.pegar)));
-    cx.querySelectorAll("[data-dar]").forEach(b => b.addEventListener("click", () => modalDarItem(b.dataset.dar)));
+    // Pegar do baú: só o que cabe na mochila
+    cx.querySelectorAll("[data-pegar]").forEach(b => b.addEventListener("click", () => {
+      const e = estado.bau.find(x => x.itemId === b.dataset.pegar);
+      if (!e) return;
+      const cap = capacidadeDe(me, estado.inventario);
+      const q = cap && e.peso > 0 ? Math.min(e.qtd, Math.floor((cap - pesoTotal(estado.inventario) + 1e-6) / e.peso)) : e.qtd;
+      if (q <= 0) return toast("Mochila cheia. Guarde ou largue algo antes.");
+      const { itemId, qtd, equipado, ...dados } = e;
+      banco.transferirItem(m, [eu, "bau"], [eu, "inventario"], itemId, dados, q, qtd);
+      if (q < e.qtd) toast("Só couberam " + q + " na mochila.");
+    }));
+    cx.querySelectorAll("[data-dar]").forEach(b => b.addEventListener("click", () => modalDarItem(b.dataset.dar, true)));
   });
   estado.acampAberto = true;
 }
@@ -4546,8 +4712,9 @@ function reabrirAcampamento() {
   abrirAcampamentoJogador();
 }
 
-// Dar um item para outro jogador (só no acampamento)
-function modalDarItem(itemId) {
+// Dar um item para outro jogador (pela mochila, a qualquer hora, ou pelo acampamento)
+function modalDarItem(itemId, doAcampamento) {
+  const voltar = () => doAcampamento && estado.acampamento ? abrirAcampamentoJogador() : fecharModal();
   const e = estado.inventario.find(x => x.itemId === itemId);
   if (!e) return;
   const outros = estado.jogadores.filter(j => j.id !== estado.jogadorId);
@@ -4557,20 +4724,24 @@ function modalDarItem(itemId) {
     <label>Quantidade (tem ${e.qtd}) <input id="di-qtd" type="text" inputmode="numeric" value="${e.qtd > 1 ? 1 : e.qtd}"></label>
     ${e.equipado ? `<p class="vazio" style="padding:0">Está equipado: vai desequipado.</p>` : ""}
     <div class="acoes" style="grid-template-columns:1fr 1fr"><button id="di-voltar">Voltar</button><button id="di-ok" class="primario">Dar</button></div>`, cx => {
-    $("#di-voltar", cx).addEventListener("click", abrirAcampamentoJogador);
+    $("#di-voltar", cx).addEventListener("click", voltar);
     $("#di-ok", cx).addEventListener("click", async ev => {
       const q = parseInt($("#di-qtd", cx).value, 10), para = $("#di-para", cx).value;
       if (!(q > 0 && q <= e.qtd)) return toast("Quantidade inválida.");
       const nome = estado.jogadores.find(j => j.id === para)?.nome ?? "";
       // Ferramenta: só 1 de cada por jogador
-      if (e.ferramenta && (q > 1 || (await banco.lerInventario(estado.mesaId, para)).some(x => x.itemId === e.itemId && x.qtd > 0)))
+      const invP = await banco.lerInventario(estado.mesaId, para);
+      if (e.ferramenta && (q > 1 || invP.some(x => x.itemId === e.itemId && x.qtd > 0)))
         return toast(nome + " já tem " + e.nome + " (só 1 por pessoa).");
+      const capP = capacidadeDe(estado.jogadores.find(j => j.id === para), invP);
+      if (capP && e.peso > 0 && pesoTotal(invP) + e.peso * q > capP + 1e-6)
+        return toast(nome + " está sem espaço (" + kg(pesoTotal(invP)) + " de " + kg(capP) + ").");
       ev.currentTarget.disabled = true;
       const { itemId: id, qtd, equipado, ...dados } = e;
       try {
         await banco.transferirItem(estado.mesaId, [estado.jogadorId, "inventario"], [para, "inventario"], id, dados, q, qtd);
         toast("Você deu " + textoQtd(e.nome, q) + " para " + nome);
-        abrirAcampamentoJogador();
+        voltar();
       } catch (erro) { console.error(erro); ev.currentTarget.disabled = false; toast("Não deu para dar. Veja sua conexão."); }
     });
   });
@@ -5747,7 +5918,12 @@ const PERICIAS = [
   ["Natureza", "INT"], ["Percepção", "SAB"], ["Persuasão", "CAR"], ["Prestidigitação", "DES"],
   ["Religião", "INT"], ["Sobrevivência", "SAB"]
 ];
-const KG_POR_FOR = 7.5;                                  // carga máxima = FOR × 7,5 kg
+const KG_POR_FOR = 1;                                    // carga base = FOR × 1 kg (mochilas somam o resto)
+// Limite da mochila: FOR (que o jogador põe na calculadora) + itens vestidos que aumentam a carga
+const cargaExtra = inv => (inv ?? []).filter(e => ehCorpo(e) && e.equipado && e.carga > 0);
+const capacidadeDe = (j, inv) => j?.forca ? j.forca * KG_POR_FOR + cargaExtra(inv).reduce((s, e) => s + e.carga, 0) : null;
+const textoCapacidade = (j, inv) => !j?.forca ? "FOR não informada (abra a calculadora)"
+  : kg(j.forca * KG_POR_FOR) + " (FOR " + j.forca + ")" + cargaExtra(inv).map(e => " + " + kg(e.carga) + " (" + e.nome + ")").join("");
 const modDe = v => Math.floor((v - 10) / 2);
 const profDe = nivel => 2 + Math.floor((nivel - 1) / 4);
 const sinal = n => (n >= 0 ? "+" : "") + n;
@@ -5994,7 +6170,7 @@ function htmlVagasCalc(inv) {
   };
   const ac = inv.filter(x => x.encaixe === "acessorio");
   return `<h3 style="margin-top:14px; font-size:1.05rem">Equipamento <span style="color:var(--mutado); font-size:.85rem">(equipar aqui = equipar na mochila)</span></h3>
-    ${["cabeca", "tronco", "luva", "bota"].map(vaga).join("")}
+    ${["cabeca", "tronco", "costas", "luva", "bota"].map(vaga).join("")}
     <div class="calc-ln"><span>Acessórios</span><b style="font-size:1.1rem">${ac.filter(x => x.equipado).length}/${limiteVaga("acessorio")}</b></div>
     ${ac.length ? ac.map(x => `<label class="calc-ln" style="padding-left:12px"><input type="checkbox" data-acess="${esc(x.itemId)}" ${x.equipado ? "checked" : ""}> ${esc(x.nome)} <small>${esc(textoBonus(x.bonus))}</small></label>`).join("")
       : `<p class="vazio" style="padding:4px 0 8px">Nenhum acessório na mochila.</p>`}`;
@@ -6049,8 +6225,8 @@ function abrirCalculadora() {
       <div class="calc-cx"><span>CD magia<select id="cl-conj">${ATRIBUTOS.map(a =>
         `<option ${a === c.conj ? "selected" : ""}>${a}</option>`).join("")}</select></span><b id="cl-cd"></b></div>
     </div>
-    <div class="carga-linha"><span>Carga máxima <span style="color:var(--mutado)">(FOR × 7,5 kg)</span></span><b id="cl-carga"></b></div>
-    ${ehJogador ? `<button id="cl-usar" class="primario" style="margin-top:8px">Usar como limite da mochila</button>` : ""}
+    <div class="carga-linha"><span>Carga máxima <span style="color:var(--mutado)">(FOR × 1 kg${ehJogador ? " + mochilas" : ""})</span></span><b id="cl-carga"></b></div>
+    ${ehJogador ? `<p class="vazio" style="padding:4px 0 0">O limite da mochila acompanha esta FOR sozinho.</p>` : ""}
     <h3 style="margin-top:16px; font-size:1.05rem">Testes de resistência</h3>
     ${ATRIBUTOS.map(a => `<label class="calc-ln"><input type="checkbox" data-tr="${a}" ${c.tr.includes(a) || resT(a) ? "checked" : ""} ${resT(a) ? "disabled" : ""}> ${a}${resT(a) ? " " + ic("cadeado") : ""}<b id="cl-t-${a}"></b></label>`).join("")}
     <h3 style="margin-top:16px; font-size:1.05rem">Perícias <span style="color:var(--mutado); font-size:.85rem">(marque as treinadas)</span></h3>
@@ -6075,7 +6251,12 @@ function abrirCalculadora() {
       $("#cl-avisos", caixa).innerHTML = avisos.map(a => `<div class="aviso" style="margin-top:8px">${a}</div>`).join("");
       $("#cl-pp", caixa).textContent = 10 + m("SAB") + (treinada("Percepção") ? prof : 0);
       $("#cl-cd", caixa).textContent = 8 + prof + m(c.conj);
-      $("#cl-carga", caixa).textContent = kg(valor("FOR") * KG_POR_FOR);
+      $("#cl-carga", caixa).textContent = kg(valor("FOR") * KG_POR_FOR + cargaExtra(inv).reduce((s, e) => s + e.carga, 0));
+      // Jogador: a FOR (com bônus) vira o limite da mochila na mesa
+      if (ehJogador && valor("FOR") !== euMesmo()?.forca) {
+        clearTimeout(estado.timerForca);
+        estado.timerForca = setTimeout(() => banco.atualizarJogador(estado.mesaId, estado.jogadorId, { forca: valor("FOR") }).catch(console.error), 500);
+      }
       salvar();
     };
 
@@ -6137,7 +6318,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-27-luneta";
+const VERSAO_APP = "2026-12-28-acervo";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
