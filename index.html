@@ -792,10 +792,18 @@ const htmlFoto = (foto, classe = "foto", icone = "caixa") =>
 // mesmo tempo, só um leva; o outro recebe "Esgotado".
 // =====================================================================
 class ErroLoja extends Error {}
+// CLASSES da campanha (proposta de 26/12/2026). O jogador guarda uma lista
+// (classes: ["Combatente"]) para permitir multiclasse no futuro.
+const CLASSES = ["Combatente", "Ferreiro", "Lenhador", "Caçador", "Saqueador", "Médico de campo",
+  "Feiticeira das Raízes", "Guardião", "Engenhoqueiro", "Cozinheiro"];
+// Pode? Lista vazia = qualquer um
+const podeClasse = (so, minhas) => !so?.length || so.some(c => (minhas ?? []).includes(c));
+const textoSoClasses = so => so?.length ? "Só " + so.join(", ") : "";
 const precoLoja = (L, itemId) => { const p = L?.tabela?.[itemId]; return p > 0 ? Math.max(1, Math.round(p * (1 + (L.ajuste ?? 0) / 100))) : null; };
 const pagaLoja = (L, itemId) => { const p = L?.tabela?.[itemId]; return p > 0 ? Math.round(p * (L.paga ?? 100) / 100) : null; };
-function checarCompra(L, s, saldo, qtd, itemId) {
+function checarCompra(L, s, saldo, qtd, itemId, minhas) {
   if (!L?.aberta) throw new ErroLoja("A loja fechou.");
+  if (!podeClasse(L.classes?.[itemId], minhas)) throw new ErroLoja(textoSoClasses(L.classes[itemId]) + " pode comprar isso.");
   if (!s || s.qtd <= 0) throw new ErroLoja("Esgotado.");
   if (s.qtd < qtd) throw new ErroLoja("Só restam " + s.qtd + ".");
   const preco = precoLoja(L, itemId);
@@ -1268,7 +1276,7 @@ function criarBancoLocal() {
     },
     async comprarNaLoja(m, lojaId, jog, itemId, qtd, nomeJog) {
       const b = lerBanco(), ms = mesa(b, m), L = ms.lojas?.[lojaId], j = ms.jogadores[jog], s = L?.itens?.[itemId];
-      const r = checarCompra(L, s, j?.creditos ?? 0, qtd, itemId);
+      const r = checarCompra(L, s, j?.creditos ?? 0, qtd, itemId, j?.classes);
       s.qtd -= qtd;
       j.creditos = (j.creditos ?? 0) - r.total;
       j.inventario ??= {};
@@ -1573,7 +1581,7 @@ async function criarBancoFirebase() {
       const rl = ref(m, "lojas", lojaId), ri = ref(m, "lojas", lojaId, "itens", itemId), rj = ref(m, "jogadores", jog);
       const sl = await t.get(rl), si = await t.get(ri), sj = await t.get(rj);
       const s = si.exists() ? si.data() : null;
-      const r = checarCompra(sl.exists() ? sl.data() : null, s, sj.data()?.creditos ?? 0, qtd, itemId);
+      const r = checarCompra(sl.exists() ? sl.data() : null, s, sj.data()?.creditos ?? 0, qtd, itemId, sj.data()?.classes);
       t.update(ri, { qtd: s.qtd - qtd });
       t.set(rj, { creditos: fs.increment(-r.total) }, { merge: true });
       t.set(ref(m, "jogadores", jog, "inventario", itemId), { ...s.item, qtd: fs.increment(qtd) }, { merge: true });
@@ -2068,6 +2076,11 @@ function renderResumo() {
       <span>${ic("coroa")} ${jogador.titulo ? "<b>" + esc(jogador.titulo.nome) + "</b>" : `<span style="color:var(--mutado)">Sem título</span>`}</span>
       <button data-titulo>${jogador.titulo ? "Trocar" : "Dar título"}</button>
     </div>
+    <div class="mini">
+      <span>${ic("pessoa")} Classe</span>
+      <select id="m-classe" style="max-width:60%"><option value="">Sem classe</option>${CLASSES.map(c =>
+        `<option ${jogador.classes?.[0] === c ? "selected" : ""}>${c}</option>`).join("")}</select>
+    </div>
     ${htmlConexoes(jogador.id)}
     <div class="mini" style="flex-wrap:wrap">
       <span>${ic("pessoa")} Usando: ${usando.length ? usando.map(e => esc(e.nome) + ` <span style="color:var(--mutado)">(${e.ferramenta ? "ferramenta" : NOMES_VAGA[e.encaixe].toLowerCase()})</span>`).join(", ") : `<span style="color:var(--mutado)">nada</span>`}</span>
@@ -2106,6 +2119,10 @@ function renderResumo() {
   caixa.querySelectorAll("[data-tirar-doc]").forEach(b => b.addEventListener("click", () =>
     banco.removerDocumento(estado.mesaId, jogador.id, b.dataset.tirarDoc)));
   caixa.querySelector("[data-titulo]")?.addEventListener("click", () => modalDarTitulo(jogador));
+  $("#m-classe", caixa).addEventListener("change", e => {
+    banco.atualizarJogador(estado.mesaId, jogador.id, { classes: e.target.value ? [e.target.value] : [] });
+    toast(jogador.nome + ": " + (e.target.value || "sem classe"));
+  });
   caixa.querySelectorAll("[data-vagas]").forEach(b => b.addEventListener("click", () =>
     banco.atualizarJogador(estado.mesaId, jogador.id, { vagasAcessorio: limitar((jogador.vagasAcessorio ?? 3) + Number(b.dataset.vagas), 0, 10) })));
   caixa.querySelector("[data-ver-foto]")?.addEventListener("click", () => abrirModal(`
@@ -2916,6 +2933,9 @@ const NOMES_SERVE = { ambas: "qualquer arma", fogo: "arma de fogo", branca: "arm
 const textoAcessorio = a => !a ? "" : ["acessório de " + NOMES_SERVE[a.serve ?? "ambas"], a.ataque ? sinal(a.ataque) + " ataque" : "", a.dano ? sinal(a.dano) + " dano" : "", a.efeito].filter(Boolean).join(" · ");
 const textoComAcessorio = ac => ["Com " + ac.nome, ac.acessorioArma?.ataque ? sinal(ac.acessorioArma.ataque) + " ataque" : "",
   ac.acessorioArma?.dano ? sinal(ac.acessorioArma.dano) + " dano" : "", ac.acessorioArma?.efeito].filter(Boolean).join(" · ");
+const htmlSoClasses = so => `<label>Só para estas classes <span style="text-transform:none; letter-spacing:.2px">(nenhuma marcada = qualquer um)</span></label>
+  <div class="grade-2">${CLASSES.map(c => `<label class="check" style="margin:2px 0"><input type="checkbox" data-so-classe="${esc(c)}" ${so?.includes(c) ? "checked" : ""}> ${c}</label>`).join("")}</div>`;
+const lerSoClasses = caixa => CLASSES.filter(c => caixa.querySelector(`[data-so-classe="${c}"]`)?.checked);
 const textoDano = d => !d ? "" : d.qtd + "d" + d.dado + (d.bonus > 0 ? "+" + d.bonus : d.bonus < 0 ? String(d.bonus) : "");
 
 // Liga (ou desliga, com null) o acervo neste aparelho e passa a ouvir as 4 gavetas
@@ -2980,12 +3000,12 @@ function resumoItem(gaveta, it) {
   if (gaveta === "bestiario") return [it.pvMax + " PV", textoAtaque(it), it.notas].filter(Boolean).join(" · ");
   if (gaveta === "armas") {
     const mun = it.tipo === "fogo" ? estado.equipamentos.find(e => e.id === it.municaoId)?.nome : null;
-    return [TAMANHOS[it.tamanho], it.tipo === "fogo" ? "De fogo" : "Branca", textoDano(it.dano), kg(it.peso), mun && "usa " + mun, preco].filter(Boolean).join(" · ");
+    return [TAMANHOS[it.tamanho], it.tipo === "fogo" ? "De fogo" : "Branca", textoDano(it.dano), kg(it.peso), mun && "usa " + mun, preco, textoSoClasses(it.soClasses)].filter(Boolean).join(" · ");
   }
   if (gaveta === "equipamentos") return [kg(it.peso), it.craft && "material de craft", it.ferramenta && "ferramenta",
     ehCorpo(it) && NOMES_VAGA[it.encaixe].toLowerCase(), it.carga > 0 && "+" + kg(it.carga) + " de carga", it.disco && "disco de cifra", textoAcessorio(it.acessorioArma), textoArmadura(it.armadura), textoBonus(it.bonus), textoUso(it.uso, it.racao),
-    it.coletaCom && "coletado com " + it.coletaCom.nome + " (máx. " + (it.coletaMax ?? 5) + ")", preco].filter(Boolean).join(" · ");
-  if (gaveta === "receitas") return textoReceita(it);
+    it.coletaCom && "coletado com " + it.coletaCom.nome + " (máx. " + (it.coletaMax ?? 5) + ")", preco, textoSoClasses(it.soClasses)].filter(Boolean).join(" · ");
+  if (gaveta === "receitas") return [textoReceita(it), textoSoClasses(it.soClasses)].filter(Boolean).join(" · ");
   if (gaveta === "titulos") return textoTitulo(it);
   if (gaveta === "puzzles") return textoPuzzle(it);
   if (gaveta === "quests") return textoQuest(it);
@@ -3275,6 +3295,7 @@ function modalArma(arma) {
         <label style="margin:0">Peso (kg) <input id="ar-peso" type="text" inputmode="decimal" placeholder="ex.: 1,5" value="${esc(arma ? String(arma.peso).replace(".", ",") : "")}"></label>
         <label style="margin:0">Preço (créditos) <input id="ar-preco" type="text" inputmode="decimal" placeholder="opcional" value="${esc(arma?.preco ?? "")}"></label>
       </div>
+      ${htmlSoClasses(arma?.soClasses)}
       <label>Notas (opcional) <textarea id="ar-notas" maxlength="500" placeholder="Alcance, regras especiais...">${esc(arma?.notas ?? "")}</textarea></label>`,
     aoAbrir: caixa => {
       // A escolha de munição só aparece para arma de fogo
@@ -3300,6 +3321,7 @@ function modalArma(arma) {
         tamanho: valorDe(caixa, "#ar-tamanho"),
         dano: { qtd, dado: Number(valorDe(caixa, "#ar-dado")), bonus },
         municaoId: tipo === "fogo" ? (valorDe(caixa, "#ar-municao") || null) : null,
+        soClasses: lerSoClasses(caixa),
         notas: valorDe(caixa, "#ar-notas").trim()
       };
     }
@@ -3363,6 +3385,7 @@ function modalEquipamento(eq) {
       <label>Coletado com (opcional) <select id="eq-coleta"><option value="">Nada: item comum</option>${estado.equipamentos.filter(x => x.ferramenta && x.id !== eq?.id).map(x =>
         `<option value="${esc(x.id)}" ${eq?.coletaCom?.itemId === x.id ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></label>
       <label>Máximo na mochila (se for coletado) <input id="eq-coleta-max" type="text" inputmode="numeric" value="${esc(eq?.coletaMax ?? 5)}"></label>
+      ${htmlSoClasses(eq?.soClasses)}
       <label>Notas (opcional) <textarea id="eq-notas" maxlength="500">${esc(eq?.notas ?? "")}</textarea></label>`,
     aoAbrir: caixa => {
       const mostrar = () => {
@@ -3419,6 +3442,7 @@ function modalEquipamento(eq) {
         uso: encaixe === "nenhum" && usavel ? { cura: cura || null, soAcampamento: $("#eq-so-acamp", caixa).checked } : null,
         racao: encaixe === "nenhum" && $("#eq-racao", caixa).checked,
         coletaCom: ferr ? { itemId: ferr.id, nome: ferr.nome } : null, coletaMax: ferr ? max : null,
+        soClasses: lerSoClasses(caixa),
         notas: valorDe(caixa, "#eq-notas").trim() };
     }
   });
@@ -3515,6 +3539,11 @@ function tabelaPrecos() {
   return t;
 }
 const canonTabela = t => JSON.stringify(Object.entries(t ?? {}).sort());
+function tabelaClasses() {
+  const t = {};
+  for (const it of [...estado.armas, ...estado.equipamentos]) if (it.soClasses?.length) t[it.id] = it.soClasses;
+  return t;
+}
 // Mestre: mantém nome e preços das lojas iguais ao acervo
 function sincronizarLojas() {
   if (estado.papel !== "mestre" || !estado.mesaId) return;
@@ -3523,6 +3552,8 @@ function sincronizarLojas() {
   for (const l of estado.lojas) {
     const npc = estado.npcs.find(n => n.id === l.id), campos = {};
     if (canonTabela(l.tabela) !== canonTabela(t)) campos.tabela = t;
+    const tc = tabelaClasses();
+    if (canonTabela(l.classes) !== canonTabela(tc)) campos.classes = tc;
     if (npc && npc.nome !== l.nome) campos.nome = npc.nome;
     if (Object.keys(campos).length) banco.salvarLoja(estado.mesaId, l.id, campos);
   }
@@ -3571,7 +3602,7 @@ function modalMontarLoja(npcId) {
     <div class="titulo-linha"><h3 style="margin:10px 0 6px; font-size:1.05rem">Estoque</h3></div>
     ${itens.length ? itens.map(s => {
       const p = precoLoja(L, s.itemId);
-      return `<div class="mini"><span>${esc(s.item.nome)} <span style="color:var(--mutado)">· ${p != null ? p + " cr" : "sem preço no acervo"}</span></span>
+      return `<div class="mini"><span>${esc(s.item.nome)} <span style="color:var(--mutado)">· ${p != null ? p + " cr" : "sem preço no acervo"}${L.classes?.[s.itemId] ? " · " + esc(textoSoClasses(L.classes[s.itemId])) : ""}</span></span>
         <span class="conexao"><button data-est="${esc(s.itemId)}" data-delta="-1" ${s.qtd <= 0 ? "disabled" : ""}>−</button><b>${s.qtd}</b>
         <button data-est="${esc(s.itemId)}" data-delta="1">+</button>
         <button data-tirar="${esc(s.itemId)}" title="Tirar da loja" aria-label="Tirar da loja">${ic("x")}</button></span></div>`;
@@ -3626,7 +3657,7 @@ function atualizarMontarLoja() {
 
 // Jogador: a loja aparece embaixo da foto do mercante
 function htmlLojaJogador(L) {
-  const itens = estado.itensLoja[L.id] ?? [], saldo = euMesmo()?.creditos ?? 0;
+  const itens = estado.itensLoja[L.id] ?? [], saldo = euMesmo()?.creditos ?? 0, minhas = euMesmo()?.classes;
   const aba = estado.abaLoja === "oficina" && !L.oficina?.ativa ? "comprar" : estado.abaLoja;
   const armas = estado.inventario.filter(e => e.categoria === "arma");
   const vendaveis = estado.inventario.filter(e => pagaLoja(L, e.itemId) != null);
@@ -3640,11 +3671,11 @@ function htmlLojaJogador(L) {
         </div>`).join("") : `<p class="vazio">Você não tem armas na mochila.</p>`)
     : aba === "comprar"
     ? (itens.length ? itens.map(s => {
-        const p = precoLoja(L, s.itemId), acabou = s.qtd <= 0 || p == null;
+        const p = precoLoja(L, s.itemId), so = L.classes?.[s.itemId], vedado = !podeClasse(so, minhas), acabou = s.qtd <= 0 || p == null || vedado;
         return `<div class="monstro ${acabou ? "esgotado" : ""}" ${acabou ? "" : `data-comprar="${esc(s.itemId)}"`}>
           ${htmlFoto(s.item.foto, "foto", s.item.categoria === "arma" ? (s.item.tipo === "fogo" ? "pistola" : "faca") : "caixa")}
           <div class="meio"><div class="nome">${esc(s.item.nome)}</div>
-            <div class="det">${s.qtd <= 0 ? "Esgotado" : p == null ? "Sem preço" : "Restam " + s.qtd + (s.item.peso ? " · " + kg(s.item.peso) : "")}</div></div>
+            <div class="det">${s.qtd <= 0 ? "Esgotado" : p == null ? "Sem preço" : "Restam " + s.qtd + (s.item.peso ? " · " + kg(s.item.peso) : "")}${so?.length ? " · " + esc(textoSoClasses(so)) : ""}</div></div>
           ${p != null && s.qtd > 0 ? `<div class="preco">${p} cr</div>` : ""}
         </div>`;
       }).join("") : `<p class="vazio">Nada à venda.</p>`)
@@ -3657,7 +3688,7 @@ function htmlLojaJogador(L) {
         </div>`).join("") : `<p class="vazio">Nada na sua mochila que ele compre.</p>`);
   return `<div class="loja">
     <div class="titulo-linha"><h3 style="margin:0">${ic("moedas")} Loja</h3></div>
-    <div class="saldo">Seus créditos: <b>${saldo}</b></div>
+    <div class="saldo">Seus créditos: <b>${saldo}</b>${minhas?.length ? " · " + esc(minhas.join(", ")) : ""}</div>
     <div class="chips"><button class="chip ${aba === "comprar" ? "ativo" : ""}" data-aba-loja="comprar">Comprar</button>
       <button class="chip ${aba === "vender" ? "ativo" : ""}" data-aba-loja="vender">Vender</button>
       ${L.oficina?.ativa ? `<button class="chip ${aba === "oficina" ? "ativo" : ""}" data-aba-loja="oficina">Oficina</button>` : ""}</div>
@@ -3860,7 +3891,7 @@ function modalVerNpc(id, manterMarcados = false) {
       }
     });
     $("#np-loja", caixa)?.addEventListener("click", async () => {
-      if (!lojaDe(id)) await banco.salvarLoja(estado.mesaId, id, { nome: it.nome, aberta: false, ajuste: 0, paga: 100, tabela: tabelaPrecos() });
+      if (!lojaDe(id)) await banco.salvarLoja(estado.mesaId, id, { nome: it.nome, aberta: false, ajuste: 0, paga: 100, tabela: tabelaPrecos(), classes: tabelaClasses() });
       modalMontarLoja(id);
     });
     $("#np-loja-abrir", caixa)?.addEventListener("click", () => banco.salvarLoja(estado.mesaId, id, { aberta: !lojaDe(id).aberta }));
@@ -3882,12 +3913,12 @@ function modalVerNpc(id, manterMarcados = false) {
 const textoIngredientes = r => (r.ingredientes ?? []).map(i => i.qtd + "× " + i.nome).join(" + ");
 const textoReceita = r => textoIngredientes(r) + " → " + r.resultado.qtd + "× " + r.resultado.nome;
 const copiaReceita = r => ({
-  nome: r.nome, notas: r.notas ?? "",
+  nome: r.nome, notas: r.notas ?? "", soClasses: r.soClasses ?? [],
   resultado: { gaveta: r.resultado.gaveta, itemId: r.resultado.itemId, nome: r.resultado.nome, qtd: r.resultado.qtd },
   ingredientes: r.ingredientes.map(i => ({ itemId: i.itemId, nome: i.nome, qtd: i.qtd }))
 });
 // "Impressão digital" da receita, para saber se a cópia da mesa está igual à do acervo
-const canonReceita = r => JSON.stringify([r.nome, r.notas ?? "", r.resultado?.gaveta, r.resultado?.itemId, r.resultado?.nome,
+const canonReceita = r => JSON.stringify([r.nome, r.notas ?? "", r.soClasses ?? [], r.resultado?.gaveta, r.resultado?.itemId, r.resultado?.nome,
   r.resultado?.qtd, (r.ingredientes ?? []).map(i => [i.itemId, i.nome, i.qtd])]);
 
 // Deixa as receitas da mesa iguais às do acervo (cria, atualiza e apaga)
@@ -3953,6 +3984,7 @@ function modalReceita(rc) {
       <div id="rc-ingredientes"></div>
       <button type="button" id="rc-mais">+ Ingrediente</button>
       <label>Nome da receita (opcional) <input id="rc-nome" maxlength="40" placeholder="se vazio, usa o nome do resultado" value="${esc(rc?.nomeProprio ?? "")}"></label>
+      ${htmlSoClasses(rc?.soClasses)}
       <label>Observação para os jogadores (opcional) <textarea id="rc-notas" maxlength="300" placeholder="ex.: precisa de bancada; teste de Ofício">${esc(rc?.notas ?? "")}</textarea></label>`,
     aoAbrir: caixa => {
       desenharLinhas(caixa);
@@ -3981,6 +4013,7 @@ function modalReceita(rc) {
         nome: nomeProprio || res.item.nome,
         nomeProprio,
         notas: valorDe(caixa, "#rc-notas").trim(),
+        soClasses: lerSoClasses(caixa),
         resultado: { gaveta: res.gaveta, itemId: res.item.id, nome: res.item.nome, qtd },
         // O nome vai junto, para os jogadores conseguirem ler sem o acervo
         ingredientes: [...juntos].map(([itemId, q]) => ({ itemId, nome: acharItem(itemId)?.item.nome ?? "?", qtd: q }))
@@ -4565,6 +4598,7 @@ async function iniciarJogador() {
     renderAcampamentoJogador();
     reabrirAcampamento();
     atualizarLojaJogador();
+    renderCraft();
   }));
 
   // Acampamento: avisa quando o mestre monta, quando pede descanso e quando acaba
@@ -5267,8 +5301,8 @@ function renderCraft() {
   if (!caixa) return;
   const tenho = id => estado.inventario.find(e => e.itemId === id)?.qtd ?? 0;
   const pedidoDe = id => estado.meusPedidos.find(p => p.receitaId === id);
-  const receitas = (estado.receitasMesa ?? []).filter(r =>
-    pedidoDe(r.id) || (r.ingredientes?.length && r.ingredientes.every(i => tenho(i.itemId) >= i.qtd)));
+  const receitas = (estado.receitasMesa ?? []).filter(r => pedidoDe(r.id) ||
+    (podeClasse(r.soClasses, euMesmo()?.classes) && r.ingredientes?.length && r.ingredientes.every(i => tenho(i.itemId) >= i.qtd)));
   // Pedidos de receitas que o mestre apagou continuam aparecendo até ele decidir
   const orfaos = estado.meusPedidos.filter(p => !(estado.receitasMesa ?? []).some(r => r.id === p.receitaId));
   // Contador na aba Craft: receitas que dá para pedir agora
@@ -6836,7 +6870,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-28-armeiro";
+const VERSAO_APP = "2026-12-29-classes";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
