@@ -167,6 +167,12 @@
   .cond { display: inline-block; font-size: .75rem; line-height: 1.3; padding: 1px 6px; margin: 4px 4px 0 0; border: 1px solid #7a2a22; border-radius: 3px; color: var(--perigo-texto); background: rgba(138,42,34,.15); }
   button.cond-add { padding: 1px 8px; font-size: .75rem; margin-top: 4px; min-height: 0; }
   .estado-pj { margin-top: 8px; padding-top: 8px; border-top: 1px solid #3a3726; }
+  .pet-pj { display: flex; gap: 10px; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px solid #3a3726; }
+  .pet-pj .foto { width: 52px; height: 52px; flex: none; }
+  .pet-pj .meio { flex: 1; min-width: 0; }
+  .pet-pj .nome { font-family: var(--fonte-titulo); font-size: 1.2rem; line-height: 1.1; }
+  .pet-pj .det { color: var(--mutado); font-size: .85rem; }
+  .pet-pj.fora { opacity: .5; }
   .estado-pj .topo-est { display: flex; justify-content: space-between; align-items: baseline; font-family: var(--fonte-titulo); font-size: 1.15rem; letter-spacing: 1px; text-transform: uppercase; color: #e6a08f; }
   .estado-pj .barra { height: 6px; margin: 4px 0; }
   .estado-pj .barra > div { background: #8a2a22; }
@@ -526,6 +532,7 @@
           <label class="cap">Total <input id="j-dvmax" type="text" inputmode="numeric" placeholder="nível"></label>
         </div>
         <div id="j-estados"></div>
+        <div id="j-pet"></div>
       </div>
 
       <div class="dupla">
@@ -737,6 +744,7 @@ const ICONES = {
   alvo: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
   seta: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   coroa: '<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/><path d="M5 16h14"/>',
+  pata: '<path d="M12 12.5c-2.6 0-5 2.6-5 5 0 1.6 1.3 2.5 2.8 2.5.9 0 1.5-.4 2.2-.4s1.3.4 2.2.4c1.5 0 2.8-.9 2.8-2.5 0-2.4-2.4-5-5-5z"/><circle cx="5.5" cy="10" r="1.8"/><circle cx="18.5" cy="10" r="1.8"/><circle cx="9" cy="5.5" r="1.8"/><circle cx="15" cy="5.5" r="1.8"/>',
   terminal: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M7 9l3 2-3 2M12 14h4M9 21h6M12 17v4"/>',
   porta: '<path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3 21h18"/><circle cx="14.5" cy="12.5" r="1" fill="currentColor"/>',
   olho: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -2079,6 +2087,7 @@ function renderResumo() {
       <span>${ic("coroa")} ${jogador.titulo ? "<b>" + esc(jogador.titulo.nome) + "</b>" : `<span style="color:var(--mutado)">Sem título</span>`}</span>
       <button data-titulo>${jogador.titulo ? "Trocar" : "Dar título"}</button>
     </div>
+    ${htmlPetMestre(jogador)}
     <div class="mini">
       <span>${ic("pessoa")} Classe</span>
       <select id="m-classe" style="max-width:60%"><option value="">Sem classe</option>${CLASSES.map(c =>
@@ -2122,6 +2131,7 @@ function renderResumo() {
   caixa.querySelectorAll("[data-tirar-doc]").forEach(b => b.addEventListener("click", () =>
     banco.removerDocumento(estado.mesaId, jogador.id, b.dataset.tirarDoc)));
   caixa.querySelector("[data-titulo]")?.addEventListener("click", () => modalDarTitulo(jogador));
+  ligarPetMestre(caixa, jogador);
   $("#m-classe", caixa).addEventListener("change", e => {
     banco.atualizarJogador(estado.mesaId, jogador.id, { classes: e.target.value ? [e.target.value] : [] });
     toast(jogador.nome + ": " + (e.target.value || "sem classe"));
@@ -2949,7 +2959,7 @@ function usarAcervo(codigo) {
   estado.pararMonstros = null;
   estado.monstros = []; estado.armas = []; estado.equipamentos = []; estado.documentosAcervo = [];
   estado.acervoPronto = new Set();
-  estado.npcs = []; estado.conexoes = {}; estado.receitasAcervo = null; estado.titulosAcervo = []; estado.puzzlesAcervo = []; estado.estadosAcervo = []; estado.questsAcervo = [];
+  estado.npcs = []; estado.conexoes = {}; estado.receitasAcervo = null; estado.titulosAcervo = []; estado.petsAcervo = []; estado.puzzlesAcervo = []; estado.estadosAcervo = []; estado.questsAcervo = [];
   if (estado.acervo) {
     const porNome = lista => lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     const paradas = [
@@ -2960,6 +2970,7 @@ function usarAcervo(codigo) {
       banco.ouvirAcervo(estado.acervo, "npcs", l => { estado.npcs = porNome(l); sincronizarNpcs(); renderAcervo(); atualizarNpcAberto(); }),
       banco.ouvirAcervo(estado.acervo, "receitas", l => { estado.receitasAcervo = porNome(l); sincronizarReceitas(); renderAcervo(); }),
       banco.ouvirAcervo(estado.acervo, "titulos", l => { estado.titulosAcervo = porNome(l); sincronizarTitulos(); renderAcervo(); }),
+      banco.ouvirAcervo(estado.acervo, "pets", l => { estado.petsAcervo = porNome(l); sincronizarPets(); renderAcervo(); }),
       banco.ouvirAcervo(estado.acervo, "puzzles", l => { estado.puzzlesAcervo = porNome(l); renderAcervo(); }),   // muda o grupo "Chaves e itens de puzzle"
       banco.ouvirAcervo(estado.acervo, "estados", l => { estado.estadosAcervo = porNome(l); sincronizarEstados(); renderAcervo(); renderResumo(); }),
       banco.ouvirAcervo(estado.acervo, "quests", l => { estado.questsAcervo = porNome(l); renderAcervo(); })
@@ -2994,7 +3005,8 @@ const GAVETAS = [
   { id: "titulos",      icone: "coroa",   rotulo: "Títulos",      titulo: "Títulos",             novo: "+ Novo título",      lista: () => estado.titulosAcervo ?? [] },
   { id: "puzzles",      icone: "terminal", rotulo: "Puzzles",     titulo: "Puzzles",             novo: "+ Novo puzzle",      lista: () => estado.puzzlesAcervo ?? [] },
   { id: "estados",      icone: "ampulheta", rotulo: "Estados",    titulo: "Contadores de estado", novo: "+ Novo contador",   lista: () => estado.estadosAcervo ?? [] },
-  { id: "quests",       icone: "quest",   rotulo: "Quests",       titulo: "Quests secundárias",  novo: "+ Nova quest",       lista: () => estado.questsAcervo ?? [] }
+  { id: "quests",       icone: "quest",   rotulo: "Quests",       titulo: "Quests secundárias",  novo: "+ Nova quest",       lista: () => estado.questsAcervo ?? [] },
+  { id: "pets",         icone: "pata",    rotulo: "Pets",         titulo: "Pets",                novo: "+ Novo pet",         lista: () => estado.petsAcervo ?? [] }
 ];
 
 // Linha de resumo que aparece embaixo do nome (só o mestre vê o preço)
@@ -3010,6 +3022,7 @@ function resumoItem(gaveta, it) {
     it.coletaCom && "coletado com " + it.coletaCom.nome + " (máx. " + (it.coletaMax ?? 5) + ")", preco, textoSoClasses(it.soClasses)].filter(Boolean).join(" · ");
   if (gaveta === "receitas") return [textoReceita(it), textoSoClasses(it.soClasses)].filter(Boolean).join(" · ");
   if (gaveta === "titulos") return textoTitulo(it);
+  if (gaveta === "pets") return textoPet(it);
   if (gaveta === "puzzles") return textoPuzzle(it);
   if (gaveta === "quests") return textoQuest(it);
   if (gaveta === "estados") return ["0 a " + it.max, it.tira ? "descanso longo tira " + it.tira : "", it.oculto ? "começa oculto" : ""].filter(Boolean).join(" · ");
@@ -3022,7 +3035,7 @@ function resumoItem(gaveta, it) {
   return it.pasta || "Sem pasta";
 }
 
-const iconeDe = (gaveta, it) => gaveta === "quests" ? "quest" : gaveta === "estados" ? "ampulheta" : gaveta === "puzzles" ? ICONE_PUZZLE[it.tipo] ?? "terminal" : gaveta === "titulos" ? "coroa" : gaveta === "receitas" ? "martelo" : gaveta === "npcs" ? "pessoa" : gaveta === "bestiario" ? "zumbi" : gaveta === "armas" ? (it.tipo === "fogo" ? "pistola" : "faca") : gaveta === "documentos" ? "doc" : "caixa";
+const iconeDe = (gaveta, it) => gaveta === "quests" ? "quest" : gaveta === "estados" ? "ampulheta" : gaveta === "puzzles" ? ICONE_PUZZLE[it.tipo] ?? "terminal" : gaveta === "titulos" ? "coroa" : gaveta === "pets" ? "pata" : gaveta === "receitas" ? "martelo" : gaveta === "npcs" ? "pessoa" : gaveta === "bestiario" ? "zumbi" : gaveta === "armas" ? (it.tipo === "fogo" ? "pistola" : "faca") : gaveta === "documentos" ? "doc" : "caixa";
 
 function htmlGaveta(gaveta) {
   const g = GAVETAS.find(x => x.id === gaveta);
@@ -3169,6 +3182,7 @@ function renderAcervo() {
     else if (sub === "npcs") modalVerNpc(it.id);
     else if (sub === "receitas") modalReceita(it);
     else if (sub === "titulos") modalTitulo(it);
+    else if (sub === "pets") modalPet(it);
     else if (sub === "puzzles") modalLiberarPuzzle(it);
     else if (sub === "estados") modalEstado(it);
     else if (sub === "quests") modalLiberarQuest(it);
@@ -3206,6 +3220,7 @@ function abrirFormulario(gaveta, item) {
   if (gaveta === "npcs") return modalNpc(item);
   if (gaveta === "receitas") return modalReceita(item);
   if (gaveta === "titulos") return modalTitulo(item);
+  if (gaveta === "pets") return modalPet(item);
   if (gaveta === "puzzles") return modalPuzzle(item);
   if (gaveta === "estados") return modalEstado(item);
   if (gaveta === "quests") return modalQuest(item);
@@ -4594,6 +4609,7 @@ async function iniciarJogador() {
     $("#j-avatar").innerHTML = htmlAvatar(eu?.foto, 52);
     renderTitulo(eu);
     renderEstadosJogador(eu);
+    renderPet(eu);
     renderCarga();
     renderVida(eu);
     renderCarteira();
@@ -4658,6 +4674,7 @@ async function iniciarJogador() {
     renderCraft();
     renderCarga();
     atualizarLojaJogador();
+    renderPet(euMesmo());
   }));
 }
 
@@ -5138,6 +5155,7 @@ async function modalDescansoLongo() {
   abrirModal(`
     <h3>${ic("fogueira")} Descanso longo</h3>
     <p>Todo mundo volta com a vida cheia e recupera metade dos Dados de Vida. Gasta <b>1 ração</b> do grupo.</p>
+    ${estado.jogadores.some(j => j.pet && !j.pet.morto && j.pet.comidaId) ? `<p class="vazio">Os pets comem 1 da comida deles, da mochila do dono. Sem comida, ficam com fome.</p>` : ""}
     ${donos.length ? `<label>Sai da mochila de <select id="dl-de">${donos.map((x, i) => `<option value="${i}">${esc(x.j.nome)}: ${esc(x.e.nome)} (${x.e.qtd})</option>`).join("")}</select></label>`
       : `<div class="pz-trancado">${ic("cadeado")} Ninguém tem ração. Sem ração, só descanso curto.</div>`}
     <div class="acoes">
@@ -5153,6 +5171,15 @@ async function modalDescansoLongo() {
         for (const j of estado.jogadores) {
           if (j.pvMax && (j.pv ?? 0) < j.pvMax) await banco.alterarPvJogador(m, j.id, j.pvMax - (j.pv ?? 0));
           const campos = descansoLongoDe(j);
+          const p = j.pet;
+          if (p && !p.morto) {
+            campos["pet.pv"] = p.pvMax;
+            if (p.comidaId) {
+              const c = (await banco.lerInventario(m, j.id)).find(e => e.itemId === p.comidaId && e.qtd > 0);
+              if (c) await banco.alterarQtd(m, j.id, c.itemId, -1, c.qtd);
+              campos["pet.fome"] = !c;
+            }
+          }
           if (Object.keys(campos).length) await banco.atualizarJogador(m, j.id, campos);
         }
         await banco.atualizarAcampamento(m, { descanso: null, ultimoLongo: { em: Date.now(), de: x.j.nome, racao: x.e.nome } });
@@ -6717,6 +6744,186 @@ function renderEstadosJogador(eu) {
   estado.estadosVistos = agora;
 }
 
+// =====================================================================
+// PETS — 1 por jogador. Ajuda fora do combate (passiva em texto) e, se o
+// mestre quiser, morde 1 vez por combate (gasta a ação passiva do dono;
+// o jogador rola na mesa). Come no descanso longo: sem comida fica "Com
+// fome" e perde mordida e passiva até comer. Pode morrer.
+// A mordida fica só escrita no cartão: o jogador avisa na mesa e rola.
+// O jogador guarda uma CÓPIA em jogadores/{id}.pet, com pv e fome.
+// =====================================================================
+const copiaPet = t => ({ id: t.id, nome: t.nome, especie: t.especie ?? "", foto: t.foto ?? null, pvMax: t.pv, ca: t.ca ?? null,
+  ataque: t.ataque ?? null, passiva: t.passiva ?? "", comidaId: t.comidaId ?? null, comidaNome: t.comidaNome ?? "" });
+const chavePet = t => JSON.stringify([t.nome, t.especie ?? "", t.foto ?? null, t.pvMax ?? t.pv, t.ca ?? null, t.ataque ?? null, t.passiva ?? "", t.comidaId ?? null]);
+const textoAtaquePet = a => a ? "mordida " + sinal(a.bonus ?? 0) + ", dano " + a.dano + " (1 por combate)" : "";
+const textoPet = t => [t.especie, "PV " + (t.pvMax ?? t.pv), t.ca != null && "CA " + t.ca, textoAtaquePet(t.ataque),
+  t.comidaNome && "come " + t.comidaNome].filter(Boolean).join(" · ");
+// O pet ajuda agora? (vivo, de pé e alimentado)
+const petAtivo = p => p && !p.morto && (p.pv ?? 0) > 0 && !p.fome;
+
+function modalPet(t) {
+  const comidas = estado.equipamentos;
+  modalFicha({
+    titulo: t ? "Editar pet" : "Novo pet",
+    gaveta: "pets",
+    item: t,
+    ladoFoto: 400,
+    camposHtml: `
+      <label>Nome <input id="pt-nome" maxlength="30" placeholder="ex.: Rex" value="${esc(t?.nome ?? "")}"></label>
+      <label>Espécie <input id="pt-especie" maxlength="30" placeholder="ex.: Cachorro" value="${esc(t?.especie ?? "")}"></label>
+      <div class="grade-2">
+        <label style="margin:0">PV <input id="pt-pv" type="text" inputmode="numeric" placeholder="ex.: 8" value="${esc(t?.pv ?? "")}"></label>
+        <label style="margin:0">CA <input id="pt-ca" type="text" inputmode="numeric" placeholder="ex.: 12" value="${esc(t?.ca ?? "")}"></label>
+      </div>
+      <label class="check"><input id="pt-ataca" type="checkbox" ${t?.ataque ? "checked" : ""}> Ataca 1 vez por combate (gasta a ação passiva do dono; o jogador rola na mesa)</label>
+      <div class="grade-2" id="pt-ataque-op">
+        <label style="margin:0">Bônus de ataque <input id="pt-atq" type="text" placeholder="ex.: +3" value="${t?.ataque ? sinal(t.ataque.bonus ?? 0) : ""}"></label>
+        <label style="margin:0">Dano <input id="pt-dano" maxlength="12" placeholder="ex.: 1d6" value="${esc(t?.ataque?.dano ?? "")}"></label>
+      </div>
+      <label>Habilidade fora do combate (o jogador vê) <textarea id="pt-passiva" maxlength="300" placeholder="ex.: Faro: vantagem para rastrear e achar comida escondida">${esc(t?.passiva ?? "")}</textarea></label>
+      <label>Come no descanso longo <select id="pt-comida"><option value="">Nada (não precisa comer)</option>${comidas.map(c =>
+        `<option value="${esc(c.id)}" ${t?.comidaId === c.id ? "selected" : ""}>${esc(c.nome)}</option>`).join("")}</select></label>
+      <p class="vazio">Sem a comida na mochila do dono no descanso longo, o pet fica com fome e perde a mordida e a habilidade até comer.</p>`,
+    aoAbrir: caixa => {
+      const mostrar = () => $("#pt-ataque-op", caixa).classList.toggle("oculto", !$("#pt-ataca", caixa).checked);
+      $("#pt-ataca", caixa).addEventListener("change", mostrar);
+      mostrar();
+    },
+    lerCampos: caixa => {
+      const nome = valorDe(caixa, "#pt-nome").trim();
+      if (!nome) return "Dê um nome ao pet.";
+      const pv = parseInt(valorDe(caixa, "#pt-pv"), 10);
+      if (!(pv >= 1 && pv <= 200)) return "PV do pet inválido (de 1 a 200).";
+      const caTxt = valorDe(caixa, "#pt-ca").trim(), ca = caTxt ? parseInt(caTxt, 10) : null;
+      if (caTxt && !(ca >= 0 && ca <= 30)) return "CA inválida (de 0 a 30).";
+      let ataque = null;
+      if ($("#pt-ataca", caixa).checked) {
+        const bonus = lerBonusAtaque(valorDe(caixa, "#pt-atq")), dano = valorDe(caixa, "#pt-dano").trim();
+        if (Number.isNaN(bonus) || Math.abs(bonus ?? 0) > 10) return "Bônus de ataque inválido.";
+        if (!dano) return "Escreva o dano da mordida (ex.: 1d6).";
+        ataque = { bonus: bonus ?? 0, dano };
+      }
+      const comidaId = valorDe(caixa, "#pt-comida") || null;
+      return { nome, especie: valorDe(caixa, "#pt-especie").trim(), pv, ca, ataque,
+        passiva: valorDe(caixa, "#pt-passiva").trim(),
+        comidaId, comidaNome: comidaId ? comidas.find(c => c.id === comidaId)?.nome ?? "" : "" };
+    }
+  });
+}
+
+// Se o mestre editar o pet no acervo, atualiza quem tem (mantém vida, fome e mordida)
+function sincronizarPets() {
+  if (estado.papel !== "mestre" || !estado.mesaId) return;
+  for (const j of estado.jogadores) {
+    const p = j.pet;
+    if (!p?.id) continue;
+    const t = (estado.petsAcervo ?? []).find(x => x.id === p.id);
+    if (t && chavePet(t) !== chavePet(p))
+      banco.atualizarJogador(estado.mesaId, j.id, { pet: { ...p, ...copiaPet(t), pv: Math.min(p.pv ?? t.pv, t.pv) } }).catch(console.error);
+  }
+}
+
+function modalDarPet(j) {
+  const lista = estado.petsAcervo ?? [];
+  abrirModal(`
+    <h3>${ic("pata")} Pet de ${esc(j.nome)}</h3>
+    <p class="vazio">Um pet por jogador. Trocar começa o novo pet com a vida cheia.</p>
+    ${!estado.acervo ? `<p class="vazio">Abra seu acervo na aba Acervo para escolher pets.</p>`
+      : lista.length ? `<div class="lista">${lista.map(t => `
+        <div class="monstro" data-dar-pet="${esc(t.id)}">
+          ${htmlFoto(t.foto, "foto", "pata")}
+          <div class="meio"><div class="nome">${esc(t.nome)}${j.pet?.id === t.id ? " (atual)" : ""}</div><div class="det">${esc(textoPet(t))}</div></div>
+        </div>`).join("")}</div>`
+      : `<p class="vazio">Nenhum pet no acervo ainda. Crie em Acervo, gaveta Pets.</p>`}
+    <div class="acoes">
+      ${j.pet ? `<button id="dp-tirar" class="perigo">Tirar o pet</button>` : ""}
+      <button id="dp-fechar">Fechar</button>
+    </div>`, cx => {
+    cx.querySelectorAll("[data-dar-pet]").forEach(el => el.addEventListener("click", async () => {
+      const t = lista.find(x => x.id === el.dataset.darPet);
+      if (!t) return;
+      try {
+        await banco.atualizarJogador(estado.mesaId, j.id, { pet: { ...copiaPet(t), pv: t.pv, fome: false, morto: false } });
+        fecharModal();
+        toast(j.nome + " agora tem: " + t.nome);
+      } catch (erro) { console.error(erro); toast("Não deu para salvar. Veja sua conexão."); }
+    }));
+    $("#dp-tirar", cx)?.addEventListener("click", async e => {
+      const b = e.currentTarget;
+      if (!b.dataset.confirmado) { b.dataset.confirmado = "1"; b.textContent = "Tirar mesmo?"; return; }
+      await banco.atualizarJogador(estado.mesaId, j.id, { pet: null });
+      fecharModal();
+      toast("Pet retirado");
+    });
+    $("#dp-fechar", cx).addEventListener("click", fecharModal);
+  });
+}
+// Linha do pet no resumo do mestre
+function htmlPetMestre(j) {
+  const p = j.pet;
+  if (!p) return `<div class="mini"><span>${ic("pata")} <span style="color:var(--mutado)">Sem pet</span></span><button data-pet>Dar pet</button></div>`;
+  const st = p.morto ? "morto" : (p.pv ?? 0) <= 0 ? "caído" : p.fome ? "com fome" : "";
+  return `<div class="mini">
+    <span>${ic("pata")} <b>${esc(p.nome)}</b> PV ${p.pv ?? 0}/${p.pvMax}${st ? ` <span style="color:var(--mutado)">· ${st}</span>` : ""}</span>
+    <span style="display:flex; gap:6px">
+      ${p.morto ? "" : `<button data-pet-pv="-1" aria-label="Pet perde 1 PV">−</button><button data-pet-pv="1" aria-label="Pet ganha 1 PV">+</button>`}
+      ${!p.morto && (p.pv ?? 0) <= 0 ? `<button data-pet-morreu>Morreu</button>` : ""}
+      <button data-pet>${p.morto ? "Outro" : "Trocar"}</button>
+    </span></div>`;
+}
+function ligarPetMestre(caixa, j) {
+  caixa.querySelector("[data-pet]")?.addEventListener("click", () => modalDarPet(j));
+  caixa.querySelectorAll("[data-pet-pv]").forEach(b => b.addEventListener("click", () => {
+    const p = j.pet, pv = limitar((p.pv ?? 0) + Number(b.dataset.petPv), 0, p.pvMax);
+    if (pv !== p.pv) banco.atualizarJogador(estado.mesaId, j.id, { "pet.pv": pv });
+    if (pv === 0 && p.pv > 0) toast(p.nome + " caiu. Se ele morreu, toque em Morreu.");
+  }));
+  caixa.querySelector("[data-pet-morreu]")?.addEventListener("click", e => {
+    const b = e.currentTarget;
+    if (!b.dataset.confirmado) { b.dataset.confirmado = "1"; b.textContent = "Morreu mesmo?"; return; }
+    banco.atualizarJogador(estado.mesaId, j.id, { "pet.morto": true });
+    toast(j.pet.nome + " morreu");
+  });
+}
+
+// Jogador: cartão do pet (dentro de Sinais vitais)
+function renderPet(eu) {
+  const caixa = $("#j-pet");
+  if (!caixa) return;
+  const p = eu?.pet;
+  // Avisos: pet novo, fome, morte
+  const chave = p ? [p.id, p.fome, p.morto, (p.pv ?? 0) <= 0].join("|") : "";
+  if (estado.petVisto !== undefined && estado.petVisto !== chave && p) {
+    const [idAntes, fomeAntes, mortoAntes] = estado.petVisto.split("|");
+    if (idAntes !== p.id) toast("Você agora tem um pet: " + p.nome);
+    else if (p.morto && mortoAntes !== "true") { toast(p.nome + " morreu"); navigator.vibrate?.([300, 100, 300]); }
+    else if (p.fome && fomeAntes !== "true") toast(p.nome + " está com fome");
+  }
+  estado.petVisto = chave;
+  if (!p) { caixa.innerHTML = ""; return; }
+  const comida = p.fome && p.comidaId ? estado.inventario.find(e => e.itemId === p.comidaId && e.qtd > 0) : null;
+  const st = p.morto ? "Morreu" : (p.pv ?? 0) <= 0 ? "Caído" : p.fome ? "Com fome: sem mordida e sem habilidade" : "";
+  caixa.innerHTML = `
+    <div class="pet-pj ${petAtivo(p) ? "" : "fora"}">
+      ${htmlFoto(p.foto, "foto", "pata")}
+      <div class="meio">
+        <div class="nome">${esc(p.nome)}${p.especie ? ` <span class="det">${esc(p.especie)}</span>` : ""}</div>
+        <div class="det">PV ${p.pv ?? 0}/${p.pvMax}${p.ca != null ? " · CA " + p.ca : ""}${st ? " · " + esc(st) : ""}</div>
+        ${p.passiva && !p.morto ? `<div class="det">${esc(p.passiva)}</div>` : ""}
+        ${p.ataque && !p.morto ? `<div class="det">${esc(textoAtaquePet(p.ataque))}</div>` : ""}
+      </div>
+      ${comida ? `<button id="pet-comer" class="pequeno">Dar ${esc(comida.nome)}</button>` : ""}
+    </div>`;
+  $("#pet-comer", caixa)?.addEventListener("click", async e => {
+    e.currentTarget.disabled = true;
+    try {
+      await banco.alterarQtd(estado.mesaId, estado.jogadorId, comida.itemId, -1, comida.qtd);
+      await banco.atualizarJogador(estado.mesaId, estado.jogadorId, { "pet.fome": false });
+      toast(p.nome + " comeu");
+    } catch (erro) { console.error(erro); toast("Não deu para salvar. Veja sua conexão."); }
+  });
+}
+
 // Detalhes do título (o jogador vê ao tocar no título)
 function htmlDetalhesTitulo(t) {
   const linhas = [
@@ -6907,7 +7114,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-29-luneta-pontos";
+const VERSAO_APP = "2026-12-29-pets";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
