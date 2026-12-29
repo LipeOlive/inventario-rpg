@@ -183,7 +183,10 @@
   .lu-lente.achou { border-color: #6fcf6f; }
   .lu-marcar { position: relative; cursor: crosshair; margin: 4px 0 10px; }
   .lu-marcar img { display: block; width: 100%; border-radius: 4px; }
-  .lu-alvo { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 3px solid var(--destaque); border-radius: 50%; box-shadow: 0 0 0 2px #000; pointer-events: none; }
+  .lu-alvo { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 3px solid var(--destaque); border-radius: 50%; box-shadow: 0 0 0 2px #000; pointer-events: none;
+    display: grid; place-items: center; font: 700 .8rem/1 var(--fonte-titulo); color: #fff; text-shadow: 0 0 3px #000; }
+  .lu-achado { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 3px solid #6fcf6f; border-radius: 50%; box-shadow: 0 0 0 2px #000; pointer-events: none; }
+  .lu-conta { margin-top: 6px; color: var(--mutado); }
   .lado { display: grid; gap: 6px; }
   .lado .col { padding: 8px; min-width: 0; }
   .lado .cab { display: flex; align-items: center; gap: 6px; cursor: pointer; font-family: var(--fonte-titulo); font-size: 1.1rem; letter-spacing: .5px; text-transform: uppercase; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -5426,9 +5429,12 @@ const textoPuzzle = p => [TIPOS_PUZZLE[p.tipo], p.tipo === "terminal" && p.codig
 // Pendente para o jogador j: liberado para ele, sem desistência, ainda não resolvido
 const pendentePara = (pz, j) => pz.status === "pendente" && pz.para?.[j] && !pz.desistiu?.[j];
 
+// Pontos da luneta: lista nova (alvos) ou o ponto único das versões antigas (alvo)
+const alvosDe = pz => pz?.alvos?.length ? pz.alvos : pz?.alvo ? [pz.alvo] : [];
+const htmlAlvos = alvos => alvos.map((a, i) => `<span class="lu-alvo" style="left:${a.x * 100}%; top:${a.y * 100}%">${i + 1}</span>`).join("");
 function modalPuzzle(pz) {
   let fotoAntes = pz?.fotoAntes ?? null, fotoDepois = pz?.fotoDepois ?? null, fotoPz = pz?.fotoPz ?? null, fotoAberto = pz?.fotoAberto ?? null;
-  let alvo = pz?.alvo ?? null;
+  let alvos = [...alvosDe(pz)];
   const itens = itensDoAcervo(), docs = estado.documentosAcervo ?? [];
   const sel = (v, atual) => v === atual ? "selected" : "";
   const atualExige = pz?.exige ? pz.exige.gaveta + ":" + pz.exige.itemId : "";
@@ -5468,7 +5474,7 @@ function modalPuzzle(pz) {
         <label>Imagem que eles veem (ex.: uma parede branca) <input id="pz-lu-antes" type="file" accept="image/*"></label>
         <div id="pz-lu-prev-antes">${fotoAntes && pz?.tipo === "luneta" ? htmlFoto(fotoAntes, "foto previa") : ""}</div>
         <label>Imagem com a mensagem (mesmo tamanho e enquadramento) <input id="pz-lu-depois" type="file" accept="image/*"></label>
-        <p class="vazio" style="padding:0">Toque na imagem abaixo para marcar onde está a mensagem.</p>
+        <p class="vazio" style="padding:0">Toque na imagem abaixo para marcar cada ponto da mensagem (até 12). Tocar num ponto marcado tira ele. Os jogadores precisam achar todos.</p>
         <div id="pz-lu-marcar" class="lu-marcar"></div>
         <label>Dificuldade para achar <select id="pz-lu-tol">${Object.entries(TOLERANCIA).map(([v, [t]]) => `<option value="${v}" ${sel(v, pz?.tolerancia ?? "medio")}>${t}</option>`).join("")}</select></label>
         <p class="vazio">A lente mostra a segunda imagem por baixo da primeira. Quem segurar a lente em cima da mensagem resolve, e a imagem com a mensagem vai para os Documentos de todos.</p>
@@ -5536,20 +5542,25 @@ function modalPuzzle(pz) {
       // Luneta: a segunda imagem aparece grande para marcar o ponto da mensagem
       const marcar = () => {
         $("#pz-lu-marcar", caixa).innerHTML = fotoDepois && $("#pz-tipo", caixa).value === "luneta" && (pz?.tipo === "luneta" || fotoDepoisNova)
-          ? `<img src="${fotoDepois}" alt="">${alvo ? `<span class="lu-alvo" style="left:${alvo.x * 100}%; top:${alvo.y * 100}%"></span>` : ""}` : "";
+          ? `<img src="${fotoDepois}" alt="">${htmlAlvos(alvos)}` : "";
       };
       let fotoDepoisNova = false;
       $("#pz-lu-depois", caixa).addEventListener("change", async e => {
         const arq = e.target.files[0];
         if (!arq) return;
-        try { fotoDepois = await comprimirFoto(arq, 900, 0.72); fotoDepoisNova = true; alvo = null; marcar(); }
+        try { fotoDepois = await comprimirFoto(arq, 900, 0.72); fotoDepoisNova = true; alvos = []; marcar(); }
         catch { toast("Não consegui abrir essa imagem. Tente outra."); }
       });
       $("#pz-lu-marcar", caixa).addEventListener("click", e => {
         const img = $("#pz-lu-marcar img", caixa);
         if (!img) return;
         const r = img.getBoundingClientRect();
-        alvo = { x: limitar((e.clientX - r.left) / r.width, 0, 1), y: limitar((e.clientY - r.top) / r.height, 0, 1) };
+        const p = { x: limitar((e.clientX - r.left) / r.width, 0, 1), y: limitar((e.clientY - r.top) / r.height, 0, 1) };
+        // Tocou perto de um ponto já marcado? Tira. Senão, marca um novo.
+        const perto = alvos.findIndex(a => Math.hypot((a.x - p.x) * r.width, (a.y - p.y) * r.height) < 16);
+        if (perto >= 0) alvos.splice(perto, 1);
+        else if (alvos.length >= 12) return toast("No máximo 12 pontos.");
+        else alvos.push(p);
         marcar();
       });
       $("#pz-tipo", caixa).addEventListener("change", marcar);
@@ -5583,7 +5594,7 @@ function modalPuzzle(pz) {
       const frase = valorDe(caixa, "#pz-frase").trim();
       if (tipo === "luneta") {
         if (!fotoAntes || !fotoDepois) return "Envie as duas imagens (a que eles veem e a com a mensagem).";
-        if (!alvo) return "Toque na imagem com a mensagem para marcar onde ela está.";
+        if (!alvos.length) return "Toque na imagem com a mensagem para marcar onde ela está.";
         if (!exige) return "Escolha a Luneta em Item exigido.";
       }
       if (tipo === "frase" && !soLetras(frase)) return "Escreva a frase certa.";
@@ -5604,7 +5615,7 @@ function modalPuzzle(pz) {
         charada: tipo === "cifra" ? cfCharada : "", mensagem: tipo === "cifra" ? cfMsg : "",
         recompensa: rec ? { ...rec, qtd: q > 0 ? q : 1 } : null,
         fotoAntes: ["lapis", "luneta"].includes(tipo) ? fotoAntes : null, fotoDepois: ["lapis", "luneta"].includes(tipo) ? fotoDepois : null,
-        alvo: tipo === "luneta" ? alvo : null, tolerancia: tipo === "luneta" ? valorDe(caixa, "#pz-lu-tol") : null, frase: tipo === "frase" ? frase : "",
+        alvo: null, alvos: tipo === "luneta" ? alvos : [], tolerancia: tipo === "luneta" ? valorDe(caixa, "#pz-lu-tol") : null, frase: tipo === "frase" ? frase : "",
         fotoPz: ["terminal", "porta", "frase"].includes(tipo) ? fotoPz : null, fotoAberto: ["terminal", "porta", "frase"].includes(tipo) ? fotoAberto : null,
         notas: valorDe(caixa, "#pz-notas").trim()
       };
@@ -5628,7 +5639,7 @@ async function copiaPuzzleMesa(pz) {
     exige: pz.exige ?? null, gasta: pz.gasta !== false, fotoAntes: pz.fotoAntes ?? null, fotoDepois: pz.fotoDepois ?? null,
     fotoPz: pz.fotoPz ?? null, fotoAberto: pz.fotoAberto ?? null, letras: !!pz.letras, disco: pz.disco ?? null,
     ...(pz.tipo === "cifra" ? await dadosCifra(pz) : {}),
-    ...(pz.tipo === "luneta" ? { alvo: pz.alvo, tolerancia: pz.tolerancia ?? "medio" } : {}),
+    ...(pz.tipo === "luneta" ? { alvo: null, alvos: alvosDe(pz), tolerancia: pz.tolerancia ?? "medio" } : {}),
     // Frase: a mesa recebe só o molde (letras viram _) e o hash da resposta
     ...(pz.tipo === "frase" ? { fraseMolde: semAcento(pz.frase).replace(/[A-Z]/g, "_"), letrasFrase: soLetras(pz.frase).length,
       respostaHash: await hashCodigo("frase:" + soLetras(pz.frase)) } : {}),
@@ -5654,7 +5665,7 @@ function modalLiberarPuzzle(pz) {
     <div style="color:var(--mutado)">${esc(textoPuzzle(pz))}</div>
     ${temCodigo ? `<div class="mini"><span class="rotulo-mut">Código</span><b style="font-family:ui-monospace,monospace; font-size:1.2rem">${esc(pz.codigo)}</b></div>` : ""}
     ${pz.tipo === "frase" ? `<div class="mini" style="flex-wrap:wrap"><span class="rotulo-mut">Frase</span><b style="width:100%">${esc(pz.frase)}</b></div>` : ""}
-    ${pz.tipo === "luneta" && pz.fotoDepois ? `<div class="lu-marcar" style="cursor:default"><img src="${pz.fotoDepois}" alt="">${pz.alvo ? `<span class="lu-alvo" style="left:${pz.alvo.x * 100}%; top:${pz.alvo.y * 100}%"></span>` : ""}</div>` : ""}
+    ${pz.tipo === "luneta" && pz.fotoDepois ? `<div class="lu-marcar" style="cursor:default"><img src="${pz.fotoDepois}" alt="">${htmlAlvos(alvosDe(pz))}</div>` : ""}
     ${pz.tipo === "cifra" ? `<div class="mini"><span class="rotulo-mut">Chave</span><b>${esc(chaveCifra(pz.cifraTipo, pz.chave))}</b></div>
       <div class="mini" style="flex-wrap:wrap"><span class="rotulo-mut">Mensagem</span><b style="width:100%">${esc(semAcento(pz.mensagem))}</b></div>` : ""}
     ${pz.notas ? `<p style="white-space:pre-wrap">${ic("cadeado")} ${esc(pz.notas)}</p>` : ""}
@@ -6089,20 +6100,31 @@ function abrirCifra(pz) {
 }
 
 // LUNETA: a primeira imagem fica na tela; dentro da lente aparece a segunda,
-// no mesmo lugar. Segurar a lente em cima da mensagem por 1 segundo resolve.
+// no mesmo lugar. Segurar a lente 1 segundo em cima de um ponto marca ele
+// (fica um círculo verde). Achou todos os pontos: resolve. O progresso fica
+// guardado no aparelho, então dá para fechar e voltar depois.
 function abrirLuneta(pz) {
   const tem = itemExigido(pz) || !pz.exige;
   abrirModal(`
     <h3>${ic("olho")} ${esc(pz.nome)}</h3>
     ${tem ? `<p class="vazio" style="padding:0">Arraste o dedo para olhar pela luneta.</p>
-      <div class="lu-cena" id="lu-cena"><img id="lu-base" src="${pz.fotoAntes}" alt=""><div class="lu-lente" id="lu-lente"></div></div>`
+      <div class="lu-cena" id="lu-cena"><img id="lu-base" src="${pz.fotoAntes}" alt=""><div id="lu-achados"></div><div class="lu-lente" id="lu-lente"></div></div>
+      <div class="lu-conta" id="lu-conta"></div>`
       : htmlPrecisa(pz) + `<div class="lu-cena"><img src="${pz.fotoAntes}" alt=""></div>`}
     ${botoesPuzzle}`, cx => {
     ligarBotoesPuzzle(cx, pz);
     if (!tem) return;
     const cena = $("#lu-cena", cx), lente = $("#lu-lente", cx), base = $("#lu-base", cx);
     const tol = (TOLERANCIA[pz.tolerancia] ?? TOLERANCIA.medio)[1];
-    let pos = { x: .5, y: .5 }, timer = null, terminou = false;
+    const alvos = alvosDe(pz), chave = "rpg-luneta-" + estado.mesaId + "-" + pz.id;
+    let achados = new Set();
+    try { achados = new Set((JSON.parse(localStorage.getItem(chave)) ?? []).filter(i => i < alvos.length)); } catch {}
+    let pos = { x: .5, y: .5 }, timer = null, timerAlvo = -1, terminou = false;
+    const mostrarAchados = () => {
+      $("#lu-achados", cx).innerHTML = [...achados].map(i => `<span class="lu-achado" style="left:${alvos[i].x * 100}%; top:${alvos[i].y * 100}%"></span>`).join("");
+      $("#lu-conta", cx).textContent = alvos.length > 1 ? "Achou " + achados.size + " de " + alvos.length : "";
+    };
+    mostrarAchados();
     const desenhar = () => {
       const W = base.clientWidth, H = base.clientHeight, d = Math.round(W * .42);
       const x = pos.x * W, y = pos.y * H;
@@ -6111,20 +6133,35 @@ function abrirLuneta(pz) {
         backgroundPosition: (d / 2 - x - 6) + "px " + (d / 2 - y - 6) + "px" });
     };
     const conferir = () => {
-      if (terminou || !pz.alvo) return;
+      if (terminou || !alvos.length) return;
       const W = base.clientWidth, H = base.clientHeight;
-      const dist = Math.hypot((pos.x - pz.alvo.x) * W, (pos.y - pz.alvo.y) * H) / W;
-      const dentro = dist <= tol;
-      lente.classList.toggle("achou", dentro);
-      if (dentro && !timer) timer = setTimeout(async () => {
-        terminou = true;
-        navigator.vibrate?.(200);
-        try {
-          await resolverPuzzle(pz);
-          setTimeout(() => { fecharModal(); toast("Achou! A imagem foi para os Documentos."); }, 900);
-        } catch (erro) { console.error(erro); terminou = false; toast("Não deu para concluir. Veja sua conexão."); }
-      }, 1000);
-      if (!dentro && timer) { clearTimeout(timer); timer = null; }
+      // Ponto ainda não achado mais perto do centro da lente
+      let alvo = -1, menor = Infinity;
+      alvos.forEach((a, i) => {
+        if (achados.has(i)) return;
+        const d = Math.hypot((pos.x - a.x) * W, (pos.y - a.y) * H) / W;
+        if (d <= tol && d < menor) { menor = d; alvo = i; }
+      });
+      lente.classList.toggle("achou", alvo >= 0);
+      if (timer && alvo !== timerAlvo) { clearTimeout(timer); timer = null; }
+      if (alvo >= 0 && !timer) {
+        timerAlvo = alvo;
+        timer = setTimeout(async () => {
+          timer = null;
+          achados.add(alvo);
+          try { localStorage.setItem(chave, JSON.stringify([...achados])); } catch {}
+          lente.classList.remove("achou");
+          mostrarAchados();
+          if (achados.size < alvos.length) { navigator.vibrate?.(80); return; }
+          terminou = true;
+          navigator.vibrate?.(200);
+          try {
+            await resolverPuzzle(pz);
+            try { localStorage.removeItem(chave); } catch {}
+            setTimeout(() => { fecharModal(); toast("Achou tudo! A imagem foi para os Documentos."); }, 900);
+          } catch (erro) { console.error(erro); terminou = false; toast("Não deu para concluir. Veja sua conexão."); }
+        }, 1000);
+      }
     };
     const mover = e => {
       const r = base.getBoundingClientRect();
@@ -6870,7 +6907,7 @@ document.querySelectorAll(".bt-calc").forEach(b => b.addEventListener("click", a
 // cache e compara o número abaixo. Se mudou, aparece uma faixa no topo.
 // (Toda vez que o app for publicado, este número muda.)
 // =====================================================================
-const VERSAO_APP = "2026-12-29-classes";
+const VERSAO_APP = "2026-12-29-luneta-pontos";
 
 async function verificarVersao() {
   if (!location.protocol.startsWith("http")) return;
